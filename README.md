@@ -60,3 +60,7 @@ As of Nov 2, 2026, the primary test (temporal theta/alpha rising from easy to me
 ## Data
 
 No EEG recordings or participant data are included. Session files (`*_eeg.csv`, `*_events.csv`, `*_checkins.csv`, `*_trials.csv`, `*_game.csv`) are written locally and kept out of git by `.gitignore`. Tester names for the setup screen can be listed in `web_session/web/testers.json`, which is also ignored.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
