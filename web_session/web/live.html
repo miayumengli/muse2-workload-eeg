@@ -1,0 +1,1058 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muse Live View</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #1d2433; --muted: #6b7385; --grid: #e6e9ef; --axis: #c9cfda;
+  --ok: #1f9d55; --warn: #d98a00; --bad: #d64545;
+  --c0: #2f6fdb; --c1: #d1495b; --c2: #2a9d8f; --c3: #8a5cd1; --c4: #9aa3b2;
+  --b0: #6c7a89; --b1: #e09f3e; --b2: #2f6fdb; --b3: #2a9d8f; --b4: #d1495b;
+  --b5: #7fa6ec; --b6: #176b62; --b7: #8e2738;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11141a; --panel: #1a1f28; --ink: #e6e9ef; --muted: #8d96a8; --grid: #262c38; --axis: #3a4252;
+    --c0: #6b9cff; --c1: #ff7a8a; --c2: #4fd1c0; --c3: #b896ff; --c4: #7d8698;
+    --b0: #9aa6b4; --b1: #f2b45a; --b2: #6b9cff; --b3: #4fd1c0; --b4: #ff7a8a;
+    --b5: #b3ccff; --b6: #2c9a8e; --b7: #c74a5c;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11141a; --panel: #1a1f28; --ink: #e6e9ef; --muted: #8d96a8; --grid: #262c38; --axis: #3a4252;
+  --c0: #6b9cff; --c1: #ff7a8a; --c2: #4fd1c0; --c3: #b896ff; --c4: #7d8698;
+  --b0: #9aa6b4; --b1: #f2b45a; --b2: #6b9cff; --b3: #4fd1c0; --b4: #ff7a8a;
+  --b5: #b3ccff; --b6: #2c9a8e; --b7: #c74a5c;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--grid);
+  padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; }
+h1 { font-size: 16px; margin: 0; font-weight: 650; }
+.status { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 13px; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--bad); margin-right: 5px; vertical-align: 0; }
+.dot.ok { background: var(--ok); }
+.controls { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-left: auto; align-items: center; font-size: 13px; }
+.controls label { color: var(--muted); display: flex; gap: 6px; align-items: center; }
+select, button { font: inherit; font-size: 13px; color: var(--ink); background: var(--bg); border: 1px solid var(--axis);
+  border-radius: 6px; padding: 4px 8px; }
+button { cursor: pointer; }
+button.on { background: var(--ink); color: var(--panel); }
+.picbtn { font-size: 11px; padding: 2px 7px; font-weight: 400; color: var(--muted); }
+button.recording { background: var(--bad); border-color: var(--bad); color: #fff; }
+input { font: inherit; font-size: 13px; color: var(--ink); background: var(--bg); border: 1px solid var(--axis); border-radius: 6px; padding: 4px 8px; }
+.controls.save { flex-basis: 100%; justify-content: flex-end; }
+.msg { flex-basis: 100%; font-size: 12px; color: var(--muted); text-align: right; overflow-wrap: anywhere; }
+.msg.err { color: var(--bad); }
+main { padding: 14px 16px 30px; display: grid; gap: 14px; }
+.panel { background: var(--panel); border: 1px solid var(--grid); border-radius: 10px; padding: 10px 12px 12px; }
+.panel h2 { font-size: 14px; margin: 0 0 6px; font-weight: 600; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.panel h2 small { color: var(--muted); font-weight: 400; }
+canvas { display: block; width: 100%; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+.bandgrid { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; }
+@media (max-width: 800px) { .bandgrid { grid-template-columns: 1fr; } }
+.empty { color: var(--muted); padding: 30px; text-align: center; }
+table { border-collapse: collapse; font-size: 12px; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: 3px 6px; text-align: right; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--muted); font-weight: 500; }
+.hr { color: var(--bad); font-weight: 650; }
+.hr.none { color: var(--muted); font-weight: 400; }
+.corrgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 540px), 1fr)); gap: 10px 18px; }
+.corrgrid h3 { font-size: 13px; margin: 0 0 2px; font-weight: 600; }
+.controls.replay { flex-basis: 100%; justify-content: flex-start; margin-left: 0; }
+.controls.replay select { max-width: 100%; }
+#rppos { flex: 1 1 260px; min-width: 160px; }
+.rptime { font-variant-numeric: tabular-nums; color: var(--ink); }
+.rpphase { font-weight: 650; color: var(--b2); }
+.note { font-size: 12px; color: var(--muted); margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Muse live view</h1>
+  <div class="status" id="status"><span><span class="dot" id="conn"></span><span id="conntext">connecting…</span></span></div>
+  <div class="controls">
+    <label>Window <select id="win"><option>2</option><option selected>5</option><option>10</option><option>20</option><option>30</option></select> s</label>
+    <label>EEG scale <select id="scale"><option value="auto" selected>auto</option><option>25</option><option>50</option><option>100</option><option>200</option><option>500</option><option>1000</option></select> µV</label>
+    <label>EEG filter <select id="filt"><option value="off">raw</option><option value="bp" selected>1–40 Hz</option><option value="bp60">1–40 Hz + 60 Hz notch</option><option value="bp50">1–40 Hz + 50 Hz notch</option></select></label>
+    <label>PPG filter <select id="pfilt"><option value="pulse" selected>0.7–3.5 Hz (pulse)</option><option value="off">raw</option></select></label>
+    <label>Band plots <select id="bmode"><option value="off">off</option><option value="chan">waves, plot per channel</option><option value="wave">waves, plot per band</option><option value="power">power, plot per band</option></select></label>
+    <label>Band set <select id="bset"><option value="std">δ θ α β γ (5 bands)</option><option value="fine">θ α₁ α₂ β₁ β₂ γ₁ γ₂ (7 bands)</option></select></label>
+    <label>Band history <select id="bwin"><option value="60">1 min</option><option value="120" selected>2 min</option><option value="300">5 min</option><option value="600">10 min</option></select></label>
+    <button id="pause">Pause</button>
+  </div>
+  <div class="controls save">
+    <label>Label <input id="label" placeholder="optional, e.g. P02_eyes_closed" size="22"></label>
+    <button id="rec" title="Write every stream to CSV until Stop">● Record</button>
+    <button id="snap" title="Write the last 30 s of every stream to CSV">Save last 30 s</button>
+    <button id="pic" title="Download every plot as its own PNG, as they are now (Pause first to freeze them)">Save all pictures</button>
+  </div>
+  <div class="controls replay" id="replaybar" hidden>
+    <select id="rpfile" title="Recording to play back"></select>
+    <button id="rpplay" title="Play or pause the recording (Space)">❚❚ Pause</button>
+    <label>Speed <select id="rpspeed"><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option>
+      <option value="5">5×</option><option value="10">10×</option><option value="30">30×</option></select></label>
+    <select id="rpevent" title="Jump to an event of the session"><option value="">Jump to…</option></select>
+    <input type="range" id="rppos" min="0" max="1000" value="0" title="Position in the recording">
+    <span id="rptime" class="rptime"></span><span id="rpphase" class="rpphase"></span>
+  </div>
+  <div id="msg" class="msg" hidden></div>
+</header>
+<main id="main">
+  <div class="panel empty" id="waiting">Waiting for streams. Start streaming in BlueMuse; the plots appear as soon as data arrives.</div>
+  <div class="panel" id="bandpanel" hidden>
+    <h2>Band power <small id="bandsub">mean of TP9, AF7, AF8, TP10 · 2 s windows every 0.5 s</small>
+      <select id="bandch" style="margin-left:auto"></select></h2>
+    <div class="bandgrid">
+      <div><canvas id="bandcv" height="220"></canvas><div class="legend" id="bandleg"></div></div>
+      <div><table id="bandtab"></table></div>
+    </div>
+  </div>
+  <div class="panel" id="corrpanel" hidden>
+    <h2>Channel correlations <small id="corrsub"></small></h2>
+    <div class="corrgrid" id="corrgrid"></div>
+    <div class="legend" id="corrleg"></div>
+    <div class="note">Pearson r between two channels' band-pass filtered signals: +1 = they move together, −1 = mirror images,
+      0 = unrelated. All four sensors share the Muse's forehead reference (Fpz), so some correlation is built in. Blinks and eye
+      movements push AF7–AF8 towards +1; jaw clenching and head movement push every pair up. A pair with a clipped sensor is left blank.</div>
+  </div>
+  <div class="panel" id="hrpanel" hidden>
+    <h2>Heart rate <span class="hr none" id="hrnow"></span><small id="hrsub"></small></h2>
+    <canvas id="hrcv" height="170"></canvas>
+    <div class="note">From the PPG channel with the clearest beat: 60 ÷ the median time between beats over the last 10 s. Shown only when the
+      beats are regular and match the strongest rhythm in the signal; otherwise "no clear pulse" (often the sensor isn't pressed firmly enough).</div>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+window.addEventListener("error", e => setMsg(`Page error: ${e.message} (line ${e.lineno})`, true));
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const CH_COL = ["--c0", "--c1", "--c2", "--c3", "--c4"];      // band colours are in BAND_SETS
+const CAP_SEC = 32, DELAY = 0.12;     // seconds kept per stream; right edge sits this far behind "now" so it scrolls smoothly
+
+// ------------------------------------------------------------ biquad filters (display only)
+function biquad(type, f0, fs, q = Math.SQRT1_2) {
+  const w = 2 * Math.PI * f0 / fs, c = Math.cos(w), al = Math.sin(w) / (2 * q);
+  let b;
+  if (type === "hp") b = [(1 + c) / 2, -(1 + c), (1 + c) / 2];
+  else if (type === "lp") b = [(1 - c) / 2, 1 - c, (1 - c) / 2];
+  else b = [1, -2 * c, 1];                               // notch
+  const a0 = 1 + al, a = [-2 * c, 1 - al];
+  return { b0: b[0] / a0, b1: b[1] / a0, b2: b[2] / a0, a1: a[0] / a0, a2: a[1] / a0, x1: 0, x2: 0, y1: 0, y2: 0 };
+}
+function runBq(f, x) {
+  const y = f.b0 * x + f.b1 * f.x1 + f.b2 * f.x2 - f.a1 * f.y1 - f.a2 * f.y2;
+  f.x2 = f.x1; f.x1 = x; f.y2 = f.y1; f.y1 = y;
+  return y;
+}
+// band sets, as in live_view.py: the standard five, and the finer seven of the chess-puzzle study
+const BAND_SETS = {
+  std: [["Delta", 1, 4, "--b0"], ["Theta", 4, 8, "--b1"], ["Alpha", 8, 13, "--b2"], ["Beta", 13, 30, "--b3"], ["Gamma", 30, 44, "--b4"]],
+  fine: [["Theta", 4, 8, "--b1"], ["Alpha₁", 8, 11, "--b2"], ["Alpha₂", 11, 14, "--b5"], ["Beta₁", 14, 25, "--b3"],
+    ["Beta₂", 25, 35, "--b6"], ["Gamma₁", 35, 40, "--b4"], ["Gamma₂", 40, 45, "--b7"]],
+};
+let bset = "std";
+const BANDS = () => BAND_SETS[bset];
+function bandDb(m) { return bset === "std" ? m.db : m.fine ? m.fine.db : null; }     // [channel][band] dB in the current set
+function bandChain(lo, hi, fs) {
+  return [biquad("hp", lo, fs), biquad("hp", lo, fs), biquad("lp", hi, fs), biquad("lp", hi, fs)];
+}
+function makePpgChain(mode, fs) {      // heartbeat range, 42–210 beats per minute
+  return mode === "off" ? null : [biquad("hp", 0.7, fs), biquad("hp", 0.7, fs), biquad("lp", 3.5, fs), biquad("lp", 3.5, fs)];
+}
+function makeChain(mode, fs) {
+  if (mode === "off") return null;
+  const c = [biquad("hp", 1, fs), biquad("hp", 1, fs), biquad("lp", 40, fs), biquad("lp", 40, fs)];
+  if (mode === "bp60" && fs > 130) c.push(biquad("notch", 60, fs, 5));
+  if (mode === "bp50" && fs > 110) c.push(biquad("notch", 50, fs, 5));
+  return c;
+}
+
+// ------------------------------------------------------------ streams
+const streams = {};     // id -> {meta, t: Float64Array, v: [Float32Array], f: [Float32Array], n, head, el, cv, ok, chain}
+let replay = null, rpState = null, curGen = 0, speed = 1;      // replay: the recording being played back (null when live)
+let filtMode = $("filt").value, ppgMode = $("pfilt").value, paused = false, pauseAt = 0, clockOff = null, lastMsg = 0;
+
+function ensureStream(meta) {
+  if (streams[meta.id]) return;
+  const cap = Math.ceil((meta.fs || 256) * CAP_SEC) + 64, nch = meta.channels.length;
+  const s = { meta, cap, n: 0, head: 0, t: new Float64Array(cap), v: [], f: [], ok: false, rate: 0, rateN: [], last: 0, good: [] };
+  for (let i = 0; i < nch; i++) { s.v.push(new Float32Array(cap)); s.f.push(new Float32Array(cap)); }
+  s.isEEG = meta.type === "EEG"; s.isPPG = meta.type === "PPG";
+  s.lanes = s.isEEG || s.isPPG;     // one lane per channel: PPG channels differ ~10x in size
+  if (s.isEEG) {     // each band's wave for the four head channels, filtered as samples arrive
+    s.bw = {};       // both sets, so switching shows history straight away
+    for (const [k, set] of Object.entries(BAND_SETS)) s.bw[k] = set.map(() => [0, 1, 2, 3].map(() => new Float32Array(cap)));
+  }
+  freshFilters(s);
+  const p = document.createElement("div");
+  p.className = "panel";
+  p.innerHTML = `<h2>${meta.type} <small>${meta.name} · ${meta.fs ? meta.fs + " Hz" : "irregular"} · ${nch} ch` +
+    `${meta.unit ? " · " + meta.unit : ""}</small>${s.isPPG ? '<span class="hr none"></span>' : ""}<small class="st" style="margin-left:auto"></small></h2>` +
+    `<canvas height="${s.isEEG ? nch * 70 : s.lanes ? nch * 70 : 150}"></canvas>` + (s.lanes ? "" :
+    `<div class="legend">${meta.channels.map((c, i) => `<span><i style="background:var(${CH_COL[i % 5]})"></i>${c}</span>`).join("")}</div>`);
+  const order = { EEG: 0, PPG: 2, Accelerometer: 3, Gyroscope: 4 };
+  p.dataset.order = order[meta.type] ?? 5;
+  s.el = p; s.cv = p.querySelector("canvas"); s.stEl = p.querySelector(".st"); s.hrEl = p.querySelector(".hr");
+  placePanel(p);
+  if (s.isEEG) {
+    $("bandpanel").dataset.order = 1;
+    $("main").insertBefore($("bandpanel"), p.nextSibling);
+  }
+  $("waiting").hidden = true;
+  streams[meta.id] = s;
+}
+function freshFilters(s) {      // new filter states: at the start, and after a jump in a replay
+  const fs = s.meta.fs || (s.isPPG ? 64 : 256);
+  s.chains = s.meta.channels.map(() => s.isEEG ? makeChain(filtMode, fs) : s.isPPG ? makePpgChain(ppgMode, fs) : null);
+  s.base = [];      // PPG: first value, taken off before filtering so the filter doesn't start with a 100 000-unit step
+  s.good = [];
+  if (s.isEEG) {
+    s.bchains = {};
+    for (const [k, set] of Object.entries(BAND_SETS)) s.bchains[k] = set.map(([, lo, hi]) => [0, 1, 2, 3].map(() => bandChain(lo, hi, fs)));
+  }
+}
+function resetData() {       // a replay jumped: drop everything, the server resends the 30 s before the new position
+  for (const s of Object.values(streams)) { s.n = 0; s.head = 0; s.last = 0; s.lagAvg = undefined; freshFilters(s); }
+  bandHist.length = 0; pulseHist.length = 0;
+  clockOff = null; delay = DELAY;
+}
+function placePanel(p) {      // panels sit in data-order: EEG, band power, band waves, PPG, accelerometer, gyroscope
+  const main = $("main");
+  const after = [...main.children].find(c => c !== p && c.dataset.order && +c.dataset.order > +p.dataset.order);
+  main.insertBefore(p, after || null);
+  addPicButton(p);
+}
+function addPicButton(p) {      // a Save picture button in the panel's title bar, for that plot alone
+  const h2 = p.querySelector("h2");
+  if (!h2 || h2.querySelector(".picbtn")) return;
+  const b = document.createElement("button");
+  b.className = "picbtn"; b.textContent = "Save picture"; b.title = "Download a PNG of this plot only";
+  b.style.marginLeft = [...h2.children].some(c => c.style.marginLeft === "auto") ? "8px" : "auto";
+  b.onclick = () => savePicture(p);
+  h2.appendChild(b);
+}
+
+function addSamples(s, t, cols) {
+  const nch = s.v.length;
+  for (let k = 0; k < t.length; k++) {
+    if (t[k] <= s.last) continue;      // already have it: a reconnect resends the last 30 s
+    const i = s.head;
+    s.t[i] = t[k];
+    for (let c = 0; c < nch; c++) {
+      let x = cols[c][k];
+      if (x === null) x = NaN;            // a missing sample (NaN at the source) is left as a gap in the plot
+      s.v[c][i] = x;
+      if (isNaN(x)) x = s.good[c] ?? 0;    // ...but the filters get the last good value, since one NaN would stick in them for good
+      else s.good[c] = x;
+      let y = x;
+      const ch = s.chains[c];
+      if (ch && s.isPPG) { if (s.base[c] === undefined) s.base[c] = x; y = x - s.base[c]; }
+      if (ch) for (const f of ch) y = runBq(f, y);
+      s.f[c][i] = y;
+      if (s.bw && c < 4) for (const k in s.bw) for (let b = 0; b < s.bw[k].length; b++) {
+        let z = x;
+        for (const f of s.bchains[k][b][c]) z = runBq(f, z);
+        s.bw[k][b][c][i] = z;
+      }
+    }
+    s.head = (i + 1) % s.cap;
+    if (s.n < s.cap) s.n++;
+  }
+  if (t.length) s.last = Math.max(s.last, t[t.length - 1]);
+}
+
+function refilter() {
+  for (const s of Object.values(streams)) {
+    if (!s.isEEG && !s.isPPG) continue;
+    s.chains = s.meta.channels.map(() => s.isEEG ? makeChain(filtMode, s.meta.fs || 256) : makePpgChain(ppgMode, s.meta.fs || 64));
+    const start = (s.head - s.n + s.cap) % s.cap;
+    s.base = [];
+    for (let c = 0; c < s.v.length; c++) {
+      const ch = s.chains[c];
+      let good = 0;
+      for (let k = 0; k < s.n; k++) {
+        const i = (start + k) % s.cap;
+        let y = s.v[c][i];
+        if (isNaN(y)) y = good; else good = y;      // as in addSamples: no NaN into the filters
+        if (ch && s.isPPG) { if (s.base[c] === undefined) s.base[c] = y; y -= s.base[c]; }
+        if (ch) for (const f of ch) y = runBq(f, y);
+        s.f[c][i] = y;
+      }
+    }
+  }
+}
+
+// ------------------------------------------------------------ band powers
+const bandHist = [];     // {t, db: [ch][band], noise: [ch]}
+let bandChans = [];
+const bandNames = () => BANDS().map(b => b[0]);
+function bandLegend() {
+  $("bandleg").innerHTML = BANDS().map(([n, lo, hi, col]) => `<span><i style="background:var(${col})"></i>${n} ${lo}–${hi}</span>`).join("");
+  $("bandsub").textContent = `mean of TP9, AF7, AF8, TP10 · 2 s windows every 0.5 s` +
+    (bset === "fine" ? " · Simpson's rule, as in the chess-puzzle study" : "");
+}
+function addBands(m) {
+  const num = a => a.map(v => Array.isArray(v) ? num(v) : v ?? NaN);      // null (NaN on the server) back to NaN
+  m.db = num(m.db); m.noise = num(m.noise); if (m.fine) m.fine.db = num(m.fine.db);
+  if (!bandChans.length) {
+    bandChans = m.channels;
+    $("bandch").innerHTML = `<option value="mean">mean of all</option>` + bandChans.map((c, i) => `<option value="${i}">${c}</option>`).join("");
+    bandLegend();
+    $("bandpanel").hidden = false;
+  }
+  if (m.corr && $("corrpanel").hidden) {
+    corrLegend();
+    $("corrpanel").hidden = false;
+    $("corrpanel").dataset.order = 1.9;      // after the band plots
+    placePanel($("corrpanel"));
+  }
+  bandHist.push(m);
+  while (bandHist.length > 1300) bandHist.shift();
+  drawBandTable(m);
+}
+let latestRailed = [];
+function bandValue(m, b, sel) {
+  const db = bandDb(m);
+  if (!db) return NaN;          // history from before the 7-band set existed
+  if (sel === "mean") {
+    let s = 0, k = 0;
+    db.forEach((ch, i) => { if (!(m.railed && m.railed[i])) { s += ch[b]; k++; } });
+    return k ? s / k : NaN;
+  }
+  return m.railed && m.railed[+sel] ? NaN : db[+sel][b];
+}
+function relShares(db) {       // each band's % of the set's total power, per channel
+  return db.map(ch => { const p = ch.map(d => 10 ** (d / 10)), tot = p.reduce((a, b) => a + b, 0); return p.map(x => 100 * x / tot); });
+}
+function drawBandTable(m) {
+  const db = bandDb(m) || m.db, names = bandDb(m) ? bandNames() : BAND_SETS.std.map(b => b[0]), rel = relShares(db);
+  const set = BANDS(), span = `${set[0][1]}–${set[set.length - 1][2]} Hz`;
+  let h = `<tr><th>channel</th>${names.map(b => `<th>${b}</th>`).join("")}<th>θ/α</th><th>noise µV</th></tr>`;
+  db.forEach((ch, i) => {
+    const nz = m.noise[i], railed = m.railed && m.railed[i];
+    const col = railed ? "var(--bad)" : nz < 30 ? "var(--ok)" : nz < 60 ? "var(--warn)" : "var(--bad)";
+    const ta = 10 ** ((m.db[i][1] - m.db[i][2]) / 10);      // θ/α from the standard bands in either set
+    h += `<tr${railed ? ' style="opacity:.55"' : ""}><td>${bandChans[i]}</td>` +
+      (railed ? `<td colspan="${names.length + 1}" style="text-align:center">—</td>`
+        : `${rel[i].map(x => `<td>${x.toFixed(0)}%</td>`).join("")}<td>${ta.toFixed(2)}</td>`) +
+      `<td style="color:${col};font-weight:600">${railed ? "no contact" : nz.toFixed(1)}</td></tr>`;
+  });
+  $("bandtab").innerHTML = h + `<tr><td colspan="${names.length + 3}" style="color:var(--muted);text-align:left">` +
+    `% = share of ${span} power · θ/α = 4–8 over 8–13 Hz · noise = 1–40 Hz SD over 2 s (under 30 µV is good contact) · ` +
+    `no contact = clipped at ±1000 µV (sensor off the skin), left out of the mean</td></tr>`;
+  latestRailed = m.railed || [];
+}
+
+// ------------------------------------------------------------ channel correlations
+const PAIR_COL = ["--c0", "--c1", "--c2", "--c3", "--b1", "--b0"];
+const PAIR_IDX = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];      // as live_view.py's PAIRS
+const CORR_AVG = 5;      // seconds averaged for the matrix
+let corrCards = [];      // one card per signal: 1–40 Hz, then each band of the current set
+function buildCorrCards() {
+  corrCards = [["broad", "1–40 Hz (all)", "--ink"], ...BANDS().map(([n, lo, hi, col], b) => [String(b), `${n} ${lo}–${hi} Hz`, col])]
+    .map(([sel, label, col]) => {
+      const d = document.createElement("div");
+      d.innerHTML = `<h3 style="color:var(${col})">${label}</h3><canvas height="200"></canvas>`;
+      return { sel, label, cv: d.querySelector("canvas"), el: d };
+    });
+  $("corrgrid").replaceChildren(...corrCards.map(c => c.el));
+}
+function corrVals(m, sel) {      // r for the six pairs (null = clipped sensor), or null if the message has none
+  if (!m.corr) return null;
+  return sel === "broad" ? m.corr.broad : m.corr[bset] ? m.corr[bset][+sel] : null;
+}
+function corrMean(tEnd, sel) {
+  const sum = [0, 0, 0, 0, 0, 0], k = [0, 0, 0, 0, 0, 0];
+  for (const m of bandHist) {
+    if (m.t > tEnd || m.t < tEnd - CORR_AVG) continue;
+    const r = corrVals(m, sel);
+    if (r) r.forEach((v, i) => { if (v !== null) { sum[i] += v; k[i]++; } });
+  }
+  return sum.map((x, i) => k[i] ? x / k[i] : null);
+}
+function drawCorr(tEnd) {
+  if ($("corrpanel").hidden) return;
+  const last = bandHist[bandHist.length - 1], win = last && last.corr ? last.corr.win : 4;
+  $("corrsub").textContent = `Pearson r · ${win} s windows every 0.5 s · matrix = mean of the last ${CORR_AVG} s · ` +
+    `plot = last ${$("bwin").selectedOptions[0].text}`;
+  for (const card of corrCards) drawCorrCard(card, tEnd);
+}
+function drawCorrCard(card, tEnd) {
+  const cv = card.cv, narrow = cv.clientWidth < 500;
+  cv.dataset.h = narrow ? 400 : 200;       // matrix beside the history, or above it on a narrow screen
+  const { g, w, h } = fitCanvas(cv), sel = card.sel, ink = css("--ink"), muted = css("--muted");
+  g.clearRect(0, 0, w, h);
+  // matrix: red = moving together, blue = mirror images, stronger colour = larger |r|
+  const lab = 40, ms = narrow ? Math.min(w, 200) : Math.min(h - 4, 196), cell = (ms - lab) / 4, r = corrMean(tEnd, sel);
+  const val = (i, j) => i === j ? 1 : r[PAIR_IDX.findIndex(([a, b]) => (a === i && b === j) || (a === j && b === i))];
+  g.textBaseline = "middle";
+  for (let i = 0; i < 4; i++) {
+    g.fillStyle = ink; g.font = "600 10px system-ui";
+    g.textAlign = "right"; g.fillText(bandChans[i] || "", lab - 5, lab + (i + 0.5) * cell);
+    g.textAlign = "center"; g.fillText(bandChans[i] || "", lab + (i + 0.5) * cell, lab - 10);
+    for (let j = 0; j < 4; j++) {
+      const v = val(i, j), x = lab + j * cell, y = lab + i * cell;
+      g.fillStyle = css("--grid"); g.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+      if (v === null) { g.fillStyle = muted; g.font = "11px system-ui"; g.fillText("—", x + cell / 2, y + cell / 2); continue; }
+      g.globalAlpha = i === j ? 0.25 : Math.min(1, Math.abs(v));
+      g.fillStyle = css(i === j ? "--muted" : v >= 0 ? "--c1" : "--c0"); g.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+      g.globalAlpha = 1;
+      g.fillStyle = Math.abs(v) > 0.55 && i !== j ? "#fff" : ink; g.font = "600 11px system-ui";
+      g.fillText(v.toFixed(2), x + cell / 2, y + cell / 2);
+    }
+  }
+  g.textBaseline = "alphabetic";
+  // the six pairs over the band history window
+  const x0 = narrow ? 40 : ms + 46, y0 = narrow ? ms + 14 : 0, pw = w - x0 - RIGHT, H = h - y0 - 16;
+  const span = +$("bwin").value, t0 = tEnd - span, xOf = t => x0 + (t - t0) / span * pw, yOf = v => y0 + 4 + (1 - v) / 2 * (H - 8);
+  timeAxis(g, x0, pw, y0, H, t0, tEnd, true);
+  g.font = "11px system-ui"; g.textAlign = "right";
+  for (const v of [-1, -0.5, 0, 0.5, 1]) {
+    g.strokeStyle = css(v === 0 ? "--axis" : "--grid"); g.lineWidth = 1;
+    g.beginPath(); g.moveTo(x0, yOf(v)); g.lineTo(x0 + pw, yOf(v)); g.stroke();
+    if (v !== -0.5 && v !== 0.5) { g.fillStyle = muted; g.fillText(v.toFixed(0), x0 - 5, yOf(v) + 4); }
+  }
+  const pts = bandHist.filter(m => m.t >= t0 - 1 && m.t <= tEnd);
+  g.save(); g.beginPath(); g.rect(x0, y0, pw, H); g.clip();
+  PAIR_IDX.forEach((_, p) => {
+    g.strokeStyle = css(PAIR_COL[p]); g.lineWidth = 1.3; g.beginPath();
+    let prev = null;
+    for (const m of pts) {
+      const rr = corrVals(m, sel), v = rr ? rr[p] : null;
+      if (v === null) { prev = null; continue; }      // clipped sensor: leave a gap
+      if (prev === null || m.t - prev > 2) g.moveTo(xOf(m.t), yOf(v)); else g.lineTo(xOf(m.t), yOf(v));
+      prev = m.t;
+    }
+    g.stroke();
+  });
+  g.restore();
+}
+function corrLegend() {
+  $("corrleg").innerHTML = PAIR_IDX.map(([a, b], p) => `<span><i style="background:var(${PAIR_COL[p]})"></i>${bandChans[a]}–${bandChans[b]}</span>`).join("");
+}
+function corrLines(sel) {      // the matrix as text, for the saved picture
+  const r = corrMean(viewEnd, sel);
+  return [PAIR_IDX.map(([a, b], p) => `${bandChans[a]}–${bandChans[b]} ${r[p] === null ? "—" : r[p].toFixed(2)}`).join("   ")];
+}
+
+// ------------------------------------------------------------ heart rate (from live_view.py's pulse messages)
+const pulseHist = [];     // {t, bpm, spec, ch, ok, beats}
+function addPulse(m) {
+  pulseHist.push(m);
+  while (pulseHist.length > 1300) pulseHist.shift();
+  if ($("hrpanel").hidden) { $("hrpanel").hidden = false; $("hrpanel").dataset.order = 2.5; placePanel($("hrpanel")); }
+}
+function pulseAt(t) {      // the newest estimate at or before t (so Pause shows the paused moment)
+  for (let k = pulseHist.length - 1; k >= 0; k--) if (pulseHist[k].t <= t + 0.5) return pulseHist[k];
+  return null;
+}
+function hrText(m) { return m && m.ok ? `♥ ${Math.round(m.bpm)} bpm` : "♥ no clear pulse"; }
+function hrLine(m) {
+  if (!m) return "Heart rate: no PPG yet";
+  return m.ok ? `Heart rate ${m.bpm.toFixed(0)} bpm, from ${m.ch} (${m.beats.length} beats in the last 10 s)`
+    : `Heart rate: no clear pulse${m.ch ? ` (best channel ${m.ch})` : ""}`;
+}
+function showHr(m) {
+  for (const el of [$("hrnow"), ...Object.values(streams).filter(s => s.hrEl).map(s => s.hrEl)]) {
+    el.textContent = hrText(m); el.className = "hr" + (m && m.ok ? "" : " none");
+  }
+}
+function drawHr(tEnd) {
+  if ($("hrpanel").hidden) return;
+  const m = pulseAt(tEnd);
+  showHr(m);
+  $("hrsub").textContent = `${m && m.ch ? "from " + m.ch + " · " : ""}10 s windows every 0.5 s · last ${$("bwin").selectedOptions[0].text}`;
+  drawDbLines($("hrcv"), tEnd, [{ color: css("--bad"), val: p => p.ok ? p.bpm : NaN }], { hist: pulseHist, unit: "bpm", step: 10 });
+}
+
+// ------------------------------------------------------------ server-sent events
+// a browser allows only 6 open connections per site, and every open copy of this page holds one,
+// so a tab in the background lets go of its connection and takes it back (with the backlog) when shown again
+let es = null, hideTimer = null;
+document.addEventListener("visibilitychange", () => {
+  clearTimeout(hideTimer);
+  if (document.hidden && es) hideTimer = setTimeout(() => {      // 10 s grace for a quick look at another window
+    if (!document.hidden || !es) return;
+    es.close(); es = null; $("conn").className = "dot"; $("conntext").textContent = "paused while hidden";
+  }, 10000);
+  else if (!document.hidden && !es) connect();
+});
+function connect() {
+  es = new EventSource("/events");
+  lastMsg = 0;
+  es.onopen = () => { $("conn").className = "dot ok"; $("conntext").textContent = "connected"; };
+  es.onerror = () => { $("conn").className = "dot"; $("conntext").textContent = "reconnecting…"; };
+  es.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    lastMsg = performance.now();
+    const stale = m.gen !== undefined && m.gen !== curGen;      // sent before a jump in the replay
+    if (m.type === "meta") {
+      if (m.replay && replay && m.replay.id !== replay.id) { location.reload(); return; }     // another recording was opened
+      if (m.gen !== curGen) { curGen = m.gen; resetData(); }
+      if (m.replay && !replay) setupReplay(m.replay);
+      m.streams.forEach(ensureStream);
+    } else if (m.type === "reset") { curGen = m.gen; resetData(); }
+    else if (stale) return;
+    else if (m.type === "data") {
+      const sp = m.speed ?? 1;
+      if (sp !== speed) { speed = sp; clockOff = null; }
+      // speed × browser clock minus server clock (plus transit); a replay's clock runs at its speed, and stands still when paused
+      const off = Date.now() / 1000 * speed - m.now;
+      clockOff = clockOff === null ? off : Math.min(off, clockOff + 0.002 * Math.max(speed, 1));
+      if (m.replay) showReplay(m.replay);
+      for (const [id, d] of Object.entries(m.s)) if (streams[id]) addSamples(streams[id], d.t, d.v);
+      for (const [id, ok] of Object.entries(m.ok)) if (streams[id]) streams[id].ok = ok;
+      if (m.rec) showRec(m.rec);
+    } else if (m.type === "bands") addBands(m);
+    else if (m.type === "bands_backlog") { bandHist.length = 0; m.items.forEach(addBands); }
+    else if (m.type === "pulse") addPulse(m);
+    else if (m.type === "pulse_backlog") { pulseHist.length = 0; m.items.forEach(addPulse); }
+  };
+}
+
+// ------------------------------------------------------------ drawing
+function fitCanvas(cv) {
+  if (!cv.dataset.h) cv.dataset.h = cv.getAttribute("height");     // CSS height; the attribute becomes the pixel height
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = +cv.dataset.h;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + "px";
+  }
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { g, w, h };
+}
+function serverNow() { return Date.now() / 1000 * speed - (clockOff || 0); }
+
+const LEFT = 64, RIGHT = 8;
+function columnsMinMax(s, data, t0, t1, px) {
+  // min/max per pixel column across the window, so every sample shows even when there are more samples than pixels
+  const mn = new Float32Array(px).fill(Infinity), mx = new Float32Array(px).fill(-Infinity);
+  const start = (s.head - s.n + s.cap) % s.cap, span = t1 - t0;
+  for (let k = 0; k < s.n; k++) {
+    const i = (start + k) % s.cap, t = s.t[i];
+    if (t < t0 || t > t1) continue;
+    const x = Math.min(px - 1, Math.floor((t - t0) / span * px)), y = data[i];
+    if (y < mn[x]) mn[x] = y;
+    if (y > mx[x]) mx[x] = y;
+  }
+  return { mn, mx };
+}
+function robustRange(mn, mx) {
+  const vals = [];
+  for (let i = 0; i < mn.length; i++) if (mn[i] !== Infinity) { vals.push(mn[i], mx[i]); }
+  if (!vals.length) return null;
+  vals.sort((a, b) => a - b);
+  const lo = vals[Math.floor(vals.length * 0.01)], hi = vals[Math.ceil(vals.length * 0.99) - 1];
+  return [lo, hi];
+}
+function drawTrace(g, mn, mx, x0, w, yOf, color, maxGap) {
+  // maxGap: empty columns bridged before the line breaks (slow streams have fewer samples than pixels)
+  g.strokeStyle = color; g.lineWidth = 1.2; g.beginPath();
+  let prev = -Infinity;
+  for (let x = 0; x < mn.length; x++) {
+    if (mn[x] === Infinity) continue;
+    const X = x0 + x * w / mn.length;
+    if (x - prev > maxGap) g.moveTo(X, yOf(mn[x])); else g.lineTo(X, yOf(mn[x]));
+    prev = x;
+    if (mx[x] !== mn[x]) g.lineTo(X, yOf(mx[x]));
+  }
+  g.stroke();
+}
+function fmt(v) { const a = Math.abs(v); return a >= 1e4 ? v.toExponential(1) : a >= 100 ? v.toFixed(0) : a >= 1 ? v.toFixed(1) : v.toFixed(3); }
+function timeAxis(g, x0, w, top, h, t0, t1, labels) {
+  const span = t1 - t0, step = span <= 2 ? 0.5 : span <= 10 ? 1 : span <= 30 ? 5 : 30;
+  g.strokeStyle = css("--grid"); g.fillStyle = css("--muted"); g.lineWidth = 1; g.font = "11px system-ui"; g.textAlign = "center";
+  for (let s = Math.ceil(t0 / step) * step; s <= t1; s += step) {
+    const x = x0 + (s - t0) / span * w;
+    g.beginPath(); g.moveTo(x, top); g.lineTo(x, top + h); g.stroke();
+    if (labels) g.fillText(`${(s - t1).toFixed(step < 1 ? 1 : 0)} s`, x, top + h + 12);
+  }
+  if (marks.length) {      // the session's events (replay only)
+    g.save(); g.setLineDash([4, 3]); g.font = "600 10px system-ui"; g.textAlign = "left";
+    for (const e of marks) {
+      if (e.t < t0 || e.t > t1) continue;
+      const x = x0 + (e.t - t0) / span * w;
+      g.strokeStyle = g.fillStyle = css(e.col);
+      g.beginPath(); g.moveTo(x, top); g.lineTo(x, top + h); g.stroke();
+      if (labels) g.fillText(e.label, x + 3, top + 10);
+    }
+    g.restore();
+  }
+}
+
+function drawStream(s, tEnd, win) {
+  const { g, w, h } = fitCanvas(s.cv);
+  g.clearRect(0, 0, w, h);
+  const t0 = tEnd - win, pw = Math.max(10, w - LEFT - RIGHT), px = Math.max(10, Math.floor(pw));
+  const data = s.isEEG || s.isPPG ? s.f : s.v, nch = data.length, ink = css("--ink"), muted = css("--muted");
+  const bottom = 16, maxGap = Math.max(1, Math.round(0.3 / win * px));
+  timeAxis(g, LEFT, pw, 0, h - bottom, t0, tEnd, true);
+  g.textAlign = "left";
+  if (s.lanes) {
+    const lane = (h - bottom) / nch, fixed = s.isEEG ? $("scale").value : "auto";
+    const zeroed = s.isEEG ? filtMode !== "off" : s.isPPG && ppgMode !== "off";
+    const pulse = s.isPPG ? pulseAt(tEnd) : null, beatCh = pulse && pulse.ok ? s.meta.channels.indexOf(pulse.ch) : -1;
+    const unit = s.meta.unit ? " " + s.meta.unit : "";
+    for (let c = 0; c < nch; c++) {
+      const { mn, mx } = columnsMinMax(s, data[c], t0, tEnd, px), top = c * lane, mid = top + lane / 2;
+      const r = robustRange(mn, mx);
+      let half;
+      if (fixed === "auto") {
+        half = !r ? 50 : zeroed ? Math.max(5, Math.abs(r[0]), Math.abs(r[1])) * 1.1
+          : Math.max(s.isEEG ? 5 : 1e-6, (r[1] - r[0]) / 2 * 1.1);
+      } else half = +fixed;
+      const center = zeroed || !r ? 0 : (r[0] + r[1]) / 2;
+      const yOf = v => mid - (v - center) / half * (lane / 2 - 3);
+      g.strokeStyle = css("--axis"); g.beginPath(); g.moveTo(LEFT, mid); g.lineTo(LEFT + pw, mid); g.stroke();
+      g.save(); g.beginPath(); g.rect(LEFT, top, pw, lane); g.clip();
+      drawTrace(g, mn, mx, LEFT, pw, yOf, css(CH_COL[c % 5]), maxGap);
+      g.restore();
+      g.fillStyle = ink; g.font = "600 12px system-ui"; g.fillText(s.meta.channels[c], 6, mid - 2);
+      g.fillStyle = muted; g.font = "11px system-ui"; g.fillText(`±${fmt(half)}${unit}`, 6, mid + 12);
+      if (c === beatCh) {      // the beats the heart rate was counted from
+        g.fillStyle = css("--bad");
+        for (const b of pulse.beats) if (b >= t0 && b <= tEnd) {
+          const x = LEFT + (b - t0) / win * pw;
+          g.beginPath(); g.moveTo(x - 4, top + 3); g.lineTo(x + 4, top + 3); g.lineTo(x, top + 9); g.fill();
+        }
+        g.font = "600 11px system-ui"; g.fillText("▼ beats", 6, mid + 36);
+      }
+      if (s.isEEG && latestRailed[c]) { g.fillStyle = css("--bad"); g.font = "600 11px system-ui"; g.fillText("no contact", 6, mid + 36); }
+      const latest = s.n ? data[c][(s.head - 1 + s.cap) % s.cap] : NaN;
+      if (!zeroed && !isNaN(latest)) g.fillText(fmt(latest), 6, mid + 24);
+    }
+  } else {
+    const cols = data.map(d => columnsMinMax(s, d, t0, tEnd, px));
+    let lo = Infinity, hi = -Infinity;
+    for (const { mn, mx } of cols) { const r = robustRange(mn, mx); if (r) { lo = Math.min(lo, r[0]); hi = Math.max(hi, r[1]); } }
+    if (lo === Infinity) { lo = -1; hi = 1; }
+    const pad = Math.max((hi - lo) * 0.08, 1e-3); lo -= pad; hi += pad;
+    const H = h - bottom, yOf = v => H - 3 - (v - lo) / (hi - lo) * (H - 6);
+    g.fillStyle = muted; g.font = "11px system-ui"; g.textAlign = "right";
+    for (let k = 0; k <= 4; k++) {
+      const v = lo + (hi - lo) * k / 4, y = yOf(v);
+      g.strokeStyle = css("--grid"); g.beginPath(); g.moveTo(LEFT, y); g.lineTo(LEFT + pw, y); g.stroke();
+      g.fillText(fmt(v), LEFT - 6, y + 4);
+    }
+    g.save(); g.beginPath(); g.rect(LEFT, 0, pw, H); g.clip();
+    cols.forEach(({ mn, mx }, c) => drawTrace(g, mn, mx, LEFT, pw, yOf, css(CH_COL[c % 5]), maxGap));
+    g.restore();
+  }
+}
+
+function drawBands(tEnd) {
+  if ($("bandpanel").hidden) return;
+  const sel = $("bandch").value || "mean";
+  drawDbLines($("bandcv"), tEnd, BANDS().map((band, b) => ({ color: css(band[3]), val: m => bandValue(m, b, sel) })));
+}
+
+// ------------------------------------------------------------ one plot per band
+let bandPanels = null;
+function ensureBandPanels(s) {
+  if (bandPanels) return;
+  const chans = s.meta.channels.slice(0, 4);
+  bandPanels = BANDS().map(([name, lo, hi, col], b) => {
+    const p = document.createElement("div");
+    p.className = "panel";
+    p.dataset.order = 1 + (b + 1) / 100;
+    p.innerHTML = `<h2><span style="color:var(${col})">${name}</span>` +
+      `<small>${lo}–${hi} Hz · <span class="bsub"></span></small></h2><canvas height="200"></canvas>` +
+      `<div class="legend">${chans.map((c, i) => `<span><i style="background:var(${CH_COL[i]})"></i>${c}</span>`).join("")}</div>`;
+    placePanel(p);
+    return { p, cv: p.querySelector("canvas"), sub: p.querySelector(".bsub"), legend: p.querySelector(".legend"), b, name, lo, hi };
+  });
+}
+let chanPanels = null;
+function ensureChanPanels(s) {
+  if (chanPanels) return;
+  chanPanels = s.meta.channels.slice(0, 4).map((name, c) => {
+    const p = document.createElement("div");
+    p.className = "panel";
+    p.dataset.order = 1.6 + c / 100;
+    p.innerHTML = `<h2>${name} <small>band-pass filtered waves, each band on its own scale · <span class="bsub"></span></small></h2>` +
+      `<canvas height="${BANDS().length * 64}"></canvas>`;
+    placePanel(p);
+    return { p, cv: p.querySelector("canvas"), sub: p.querySelector(".bsub"), c, name };
+  });
+}
+function drawChanWave(cp, s, tEnd, win) {
+  // like a textbook band figure: fastest band on top, slowest at the bottom
+  const { g, w, h } = fitCanvas(cp.cv), bottom = 16, t0 = tEnd - win, nb = BANDS().length;
+  g.clearRect(0, 0, w, h);
+  const pw = Math.max(10, w - LEFT - RIGHT), px = Math.floor(pw), lane = (h - bottom) / nb;
+  const maxGap = Math.max(1, Math.round(0.3 / win * px));
+  timeAxis(g, LEFT, pw, 0, h - bottom, t0, tEnd, true);
+  g.textAlign = "left";
+  for (let k = 0; k < nb; k++) {
+    const b = nb - 1 - k, [name, lo, hi, col] = BANDS()[b], top = k * lane, mid = top + lane / 2;
+    const { mn, mx } = columnsMinMax(s, s.bw[bset][b][cp.c], t0, tEnd, px), r = robustRange(mn, mx);
+    const half = r ? Math.max(1, Math.abs(r[0]), Math.abs(r[1])) * 1.1 : 10, yOf = v => mid - v / half * (lane / 2 - 2);
+    g.strokeStyle = css("--axis"); g.lineWidth = 1; g.beginPath(); g.moveTo(LEFT, mid); g.lineTo(LEFT + pw, mid); g.stroke();
+    g.save(); g.beginPath(); g.rect(LEFT, top, pw, lane); g.clip();
+    drawTrace(g, mn, mx, LEFT, pw, yOf, css(col), maxGap);
+    g.restore();
+    g.fillStyle = css("--ink"); g.font = "600 12px system-ui"; g.fillText(name, 6, mid - 7);
+    g.fillStyle = css("--muted"); g.font = "11px system-ui";
+    g.fillText(`${lo}–${hi} Hz`, 6, mid + 6); g.fillText(`±${fmt(half)} µV`, 6, mid + 18);
+  }
+  if (latestRailed[cp.c]) { g.fillStyle = css("--bad"); g.font = "600 12px system-ui"; g.textAlign = "right"; g.fillText("no contact", LEFT + pw - 4, 14); }
+}
+function drawBandPanels(tEnd, win) {
+  const mode = $("bmode").value, s = Object.values(streams).find(x => x.isEEG);
+  if (mode === "chan" && s) ensureChanPanels(s);
+  if (chanPanels) for (const cp of chanPanels) {
+    cp.p.hidden = mode !== "chan";
+    if (mode === "chan") { cp.sub.textContent = `last ${win} s`; drawChanWave(cp, s, tEnd, win); }
+  }
+  if ((mode === "wave" || mode === "power") && s) ensureBandPanels(s);
+  if (!bandPanels) return;
+  for (const bp of bandPanels) {
+    bp.p.hidden = mode !== "wave" && mode !== "power";
+    if (bp.p.hidden) continue;
+    bp.legend.hidden = mode === "wave";
+    if (mode === "wave") {
+      bp.sub.textContent = `band-pass filtered wave, each channel on one scale · last ${win} s`;
+      drawBandWave(bp, s, tEnd, win);
+    } else {
+      bp.sub.textContent = `power per channel (dB) · 2 s windows every 0.5 s · last ${$("bwin").selectedOptions[0].text}`;
+      drawDbLines(bp.cv, tEnd, [0, 1, 2, 3].map(c => ({
+        color: css(CH_COL[c]), val: m => m.railed && m.railed[c] || !bandDb(m) ? NaN : bandDb(m)[c][bp.b] })));
+    }
+  }
+}
+function drawBandWave(bp, s, tEnd, win) {
+  const { g, w, h } = fitCanvas(bp.cv), bottom = 16, t0 = tEnd - win;
+  g.clearRect(0, 0, w, h);
+  const pw = Math.max(10, w - LEFT - RIGHT), px = Math.floor(pw), lane = (h - bottom) / 4;
+  const maxGap = Math.max(1, Math.round(0.3 / win * px));
+  timeAxis(g, LEFT, pw, 0, h - bottom, t0, tEnd, true);
+  const cols = [0, 1, 2, 3].map(c => columnsMinMax(s, s.bw[bset][bp.b][c], t0, tEnd, px));
+  let half = 0;      // one scale for the four channels, so their amplitudes compare directly
+  cols.forEach(({ mn, mx }, c) => {
+    const r = latestRailed[c] ? null : robustRange(mn, mx);
+    if (r) half = Math.max(half, Math.abs(r[0]), Math.abs(r[1]));
+  });
+  half = Math.max(1, half * 1.1);
+  g.textAlign = "left";
+  cols.forEach(({ mn, mx }, c) => {
+    const top = c * lane, mid = top + lane / 2, yOf = v => mid - v / half * (lane / 2 - 2);
+    g.strokeStyle = css("--axis"); g.lineWidth = 1; g.beginPath(); g.moveTo(LEFT, mid); g.lineTo(LEFT + pw, mid); g.stroke();
+    g.save(); g.beginPath(); g.rect(LEFT, top, pw, lane); g.clip();
+    drawTrace(g, mn, mx, LEFT, pw, yOf, css(CH_COL[c]), maxGap);
+    g.restore();
+    g.fillStyle = css("--ink"); g.font = "600 12px system-ui"; g.fillText(s.meta.channels[c], 6, mid - 1);
+    g.fillStyle = latestRailed[c] ? css("--bad") : css("--muted"); g.font = "11px system-ui";
+    g.fillText(latestRailed[c] ? "no contact" : `±${fmt(half)} µV`, 6, mid + 12);
+  });
+}
+
+function drawDbLines(cv, tEnd, series, { hist = bandHist, unit = "dB", step = 5 } = {}) {
+  const { g, w, h } = fitCanvas(cv), span = +$("bwin").value, t0 = tEnd - span;
+  g.clearRect(0, 0, w, h);
+  const pw = w - LEFT - RIGHT, H = h - 16, pts = hist.filter(m => m.t >= t0 - 1);
+  let lo = Infinity, hi = -Infinity;
+  for (const m of pts) for (const sr of series) {
+    const v = sr.val(m);
+    if (!isNaN(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  }
+  if (lo === Infinity) { lo = unit === "bpm" ? 50 : 0; hi = lo + 30; }
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step; if (hi - lo < 2 * step) hi = lo + 2 * step;
+  const xOf = t => LEFT + (t - t0) / span * pw, yOf = v => H - 3 - (v - lo) / (hi - lo) * (H - 6);
+  timeAxis(g, LEFT, pw, 0, H, t0, tEnd, true);
+  g.fillStyle = css("--muted"); g.font = "11px system-ui"; g.textAlign = "right";
+  for (let v = lo; v <= hi; v += (hi - lo) / 4) { g.fillText(`${v.toFixed(0)} ${unit}`, LEFT - 6, yOf(v) + 4); }
+  g.save(); g.beginPath(); g.rect(LEFT, 0, pw, H); g.clip();
+  for (const sr of series) {
+    g.strokeStyle = sr.color; g.lineWidth = 1.6; g.beginPath();
+    let prev = null;
+    for (const m of pts) {
+      const v = sr.val(m);
+      if (isNaN(v)) { prev = null; continue; }      // channel off the skin: leave a gap
+      const x = xOf(m.t), y = yOf(v);
+      if (prev === null || m.t - prev > 2) g.moveTo(x, y); else g.lineTo(x, y);
+      prev = m.t;
+    }
+    g.stroke();
+  }
+  g.restore();
+}
+
+let delay = DELAY;
+function frame() {
+  // the right edge trails "now" by the slowest live stream's average lag (Bluetooth adds ~0.2 s), so it stays filled
+  let worst = 0;
+  for (const s of Object.values(streams)) {
+    const lag = s.last ? serverNow() - s.last : NaN;
+    if (lag < 2) { s.lagAvg = s.lagAvg === undefined ? lag : s.lagAvg + 0.02 * (lag - s.lagAvg); worst = Math.max(worst, s.lagAvg); }
+  }
+  delay += 0.05 * (Math.max(DELAY, worst + 0.06) - delay);
+  const now = paused ? pauseAt : serverNow() - delay, win = +$("win").value;
+  viewEnd = now;
+  for (const s of Object.values(streams)) {
+    drawStream(s, now, win);
+    const lag = s.last ? serverNow() - s.last : NaN, ok = replay ? lag < 2 || !speed : s.ok && lag < 2;
+    const txt = replay ? (ok ? `replay · ${speed ? speed + "×" : "paused"}` : "no data here (gap in the recording)")
+      : ok ? `live · ${(lag * 1000).toFixed(0)} ms behind` : s.last ? "no data" : "waiting";
+    s.stEl.innerHTML = `<span class="dot ${ok ? "ok" : ""}"></span>${txt}`;
+  }
+  drawBands(now);
+  drawBandPanels(now, win);
+  drawCorr(now);
+  drawHr(now);
+  if (performance.now() - lastMsg > 6000 && lastMsg) { $("conn").className = "dot"; $("conntext").textContent = "server not responding"; }
+  requestAnimationFrame(frame);
+}
+
+$("filt").onchange = () => { filtMode = $("filt").value; refilter(); };
+$("pfilt").onchange = () => { ppgMode = $("pfilt").value; refilter(); };
+$("pause").onclick = () => {
+  paused = !paused; pauseAt = serverNow() - delay;
+  $("pause").textContent = paused ? "Resume" : "Pause"; $("pause").classList.toggle("on", paused);
+};
+document.addEventListener("keydown", e => {
+  if (e.key === " " && e.target === document.body) { e.preventDefault(); (replay ? $("rpplay") : $("pause")).click(); }
+});
+
+// ------------------------------------------------------------ replay of a recording (live_view.py --replay)
+let marks = [];      // [{t, label, col}] drawn on every time axis
+const EVENT_MARK = {
+  baseline_start: () => ["baseline ▶", "--b1"], baseline_end: () => ["◀ baseline", "--b1"],
+  eyesclosed_start: () => ["eyes closed ▶", "--b2"], eyesclosed_end: () => ["◀ eyes closed", "--b2"],
+  block_start: e => [`▶ R${e.round} B${e.block} ${e.condition}`, "--ok"], block_end: () => ["◀ block end", "--ok"],
+  block_aborted: () => ["✕ block aborted", "--bad"], eeg_dropout: () => ["dropout", "--bad"], eeg_recovered: () => ["recovered", "--muted"],
+};
+function phaseAt(t) {      // what the session was doing at time t, from its events
+  let ph = "", drop = false;
+  for (const e of replay.events) {
+    if (e.t > t) break;
+    const k = e.event;
+    if (k === "session_start") ph = "setup";
+    else if (k === "baseline_start") ph = "baseline, eyes open";
+    else if (k === "eyesclosed_start") ph = "eyes closed";
+    else if (k === "block_start") ph = `round ${e.round}, block ${e.block}: ${e.condition}`;
+    else if (k === "baseline_end" || k === "eyesclosed_end") ph = "between segments";
+    else if (k === "block_end" || k === "block_aborted") ph = "between blocks";
+    else if (k === "eeg_dropout") drop = true;
+    else if (k === "eeg_recovered") drop = false;
+  }
+  return ph + (drop ? " · EEG dropout" : "");
+}
+function clockText(t) { return new Date(t * 1000).toLocaleTimeString(); }
+function durText(s) { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
+async function setupReplay(info) {
+  replay = info;
+  replay.events.sort((a, b) => a.t - b.t);
+  marks = replay.events.filter(e => EVENT_MARK[e.event]).map(e => { const [label, col] = EVENT_MARK[e.event](e); return { t: e.t, label, col }; });
+  document.title = `Muse replay · ${info.name}`;
+  $("title").textContent = "Muse replay";
+  $("replaybar").hidden = false; $("rec").hidden = true; $("pause").hidden = true;
+  $("rpevent").innerHTML = `<option value="">Jump to… (${marks.length} events)</option>` +
+    marks.map(m => `<option value="${m.t}">${durText(m.t - info.t0)}  ${m.label}</option>`).join("");
+  try {
+    const d = await (await fetch("/api/recordings")).json();
+    $("rpfile").innerHTML = d.recordings.map(r => `<option value="${r.id}"${r.id === info.id ? " selected" : ""}>` +
+      `${r.folder}/${r.name} · ${new Date(r.t0 * 1000).toLocaleString()} · ${((r.t1 - r.t0) / 60).toFixed(1)} min` +
+      `${r.kinds.length > 1 ? " · " + r.kinds.join(", ") : ""}</option>`).join("");
+  } catch (e) { setMsg("Could not list the recordings: " + e.message, true); }
+}
+let dragging = false;
+function showReplay(st) {
+  rpState = st;
+  const span = replay.t1 - replay.t0;
+  if (!dragging) $("rppos").value = Math.round((st.pos - replay.t0) / span * 1000);
+  const at = dragging ? replay.t0 + $("rppos").value / 1000 * span : st.pos;
+  $("rptime").textContent = `${durText(at - replay.t0)} / ${durText(span)} · ${clockText(at)}`;
+  $("rpphase").textContent = phaseAt(at);
+  $("rpplay").textContent = st.playing ? "❚❚ Pause" : "▶ Play";
+  if ($("rpspeed") !== document.activeElement) $("rpspeed").value = String(st.speed);
+}
+async function rpPost(body) {
+  try { return await post("/api/replay", body); } catch (e) { setMsg("Replay: " + e.message, true); }
+}
+$("rpplay").onclick = () => rpPost({ play: !(rpState && rpState.playing) });
+$("rpspeed").onchange = () => rpPost({ speed: +$("rpspeed").value });
+$("rppos").oninput = () => { dragging = true; if (rpState) showReplay(rpState); };
+$("rppos").onchange = async () => {
+  await rpPost({ seek: replay.t0 + $("rppos").value / 1000 * (replay.t1 - replay.t0) });
+  dragging = false;
+};
+$("rpevent").onchange = () => {      // the event a few seconds from the right edge, with the 30 s before it shown
+  const t = +$("rpevent").value;
+  if (t) rpPost({ seek: t + 5 });
+  $("rpevent").value = "";
+};
+$("rpfile").onchange = async () => { if (await rpPost({ open: $("rpfile").value })) location.reload(); };
+
+// ------------------------------------------------------------ saving
+function setMsg(text, err = false) { $("msg").hidden = !text; $("msg").textContent = text; $("msg").className = "msg" + (err ? " err" : ""); }
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+}
+function savedMsg(what, d) {
+  return d.files.length ? `${what}: ${d.files.join(", ")}  →  ${d.dir}` : `${what}: no data to save yet`;
+}
+let recOn = false;
+function showRec(r) {
+  if (r.on === recOn && !r.on) return;
+  recOn = r.on;
+  const b = $("rec");
+  b.classList.toggle("recording", r.on);
+  if (r.on) {
+    const s = Math.floor(r.secs);
+    b.textContent = `■ Stop ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    setMsg(`Recording ${r.files.length} file${r.files.length === 1 ? "" : "s"} to ${r.dir}: ${r.files.join(", ")}`);
+  } else b.textContent = "● Record";
+}
+$("rec").onclick = async () => {
+  try {
+    const d = await post("/api/record", { on: !recOn, label: $("label").value });
+    showRec(d);
+    if (!d.on) setMsg(savedMsg("Saved", d));
+  } catch (e) { setMsg("Record failed: " + e.message, true); }
+};
+$("snap").onclick = async () => {
+  try { setMsg(savedMsg("Saved last 30 s", await post("/api/snapshot", { label: $("label").value }))); }
+  catch (e) { setMsg("Save failed: " + e.message, true); }
+};
+
+let viewEnd = 0;     // server time at the plots' right edge, set every frame
+function stamp(d) {
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+function bandLines() {
+  const m = bandHist[bandHist.length - 1];
+  if (!m) return [];
+  const db = bandDb(m) || m.db, names = bandDb(m) ? bandNames() : BAND_SETS.std.map(b => b[0]), rel = relShares(db);
+  return db.map((ch, i) => {
+    const name = bandChans[i].padEnd(5);
+    if (m.railed && m.railed[i]) return `${name}  no contact (clipped at ±1000 µV)`;
+    const parts = names.map((b, k) => `${b} ${rel[i][k].toFixed(0).padStart(3)}%`).join("  ");
+    const ta = 10 ** ((m.db[i][1] - m.db[i][2]) / 10);
+    return `${name}  ${parts}   θ/α ${ta.toFixed(2)}   noise ${m.noise[i].toFixed(1)} µV`;
+  });
+}
+let dlQueue = Promise.resolve();
+function download(blob, name) {      // one at a time, spaced out: browsers drop downloads clicked in a burst
+  dlQueue = dlQueue.then(() => new Promise(done => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); done(); }, 300);
+  }));
+}
+function savePicture(only, quiet) {      // only: one panel; otherwise every plot in one image. quiet: no message
+  const blocks = [];
+  for (const p of only ? [only] : $("main").children) {
+    if (p.hidden || p.id === "waiting") continue;
+    if (p.id === "bandpanel") {
+      const sel = $("bandch");
+      blocks.push({ title: "Band power", sub: `${sel.options[sel.selectedIndex]?.text || ""} · last ${$("bwin").selectedOptions[0].text}`,
+        cv: $("bandcv"), legend: BANDS().map(([n, lo, hi, col]) => [`${n} ${lo}–${hi}`, css(col)]), lines: bandLines() });
+    } else if (p.id === "hrpanel") {
+      blocks.push({ title: "Heart rate", sub: $("hrsub").textContent, cv: $("hrcv"), legend: [], lines: [hrLine(pulseAt(viewEnd))] });
+    } else if (p.id === "corrpanel") {
+      for (const card of corrCards) blocks.push({ title: "Channel correlations", sub: `${card.label} · ${$("corrsub").textContent}`,
+        cv: card.cv, legend: PAIR_IDX.map(([a, b], k) => [`${bandChans[a]}–${bandChans[b]}`, css(PAIR_COL[k])]), lines: corrLines(card.sel) });
+    } else if (chanPanels && chanPanels.some(cp => cp.p === p)) {
+      const cp = chanPanels.find(x => x.p === p);
+      blocks.push({ title: cp.name, sub: `band-pass filtered waves · ${cp.sub.textContent}`, cv: cp.cv, legend: [], lines: [] });
+    } else if (bandPanels && bandPanels.some(bp => bp.p === p)) {
+      const bp = bandPanels.find(x => x.p === p), wave = $("bmode").value === "wave";
+      const chans = Object.values(streams).find(x => x.isEEG).meta.channels.slice(0, 4);
+      blocks.push({ title: `${bp.name} (${bp.lo}–${bp.hi} Hz)`, sub: bp.sub.textContent, cv: bp.cv,
+        legend: wave ? [] : chans.map((c, i) => [c, css(CH_COL[i])]), lines: [] });
+    } else {
+      const s = Object.values(streams).find(x => x.el === p);
+      if (!s) continue;
+      blocks.push({ title: s.meta.type, sub: `${s.meta.name} · ${s.meta.fs} Hz${s.meta.unit ? " · " + s.meta.unit : ""}`, cv: s.cv,
+        legend: s.lanes ? [] : s.meta.channels.map((c, i) => [c, css(CH_COL[i % 5])]),
+        lines: s.isPPG ? [`PPG filter ${$("pfilt").selectedOptions[0].text} · ${hrLine(pulseAt(viewEnd))}`] : [] });
+    }
+  }
+  if (!blocks.length) { setMsg("Nothing to save yet", true); return; }
+  const pad = 16, W = Math.max(...blocks.map(b => b.cv.clientWidth)) + 2 * pad;
+  const hOf = b => 24 + +b.cv.dataset.h + (b.legend.length ? 20 : 0) + b.lines.length * 16 + 16;
+  const H = 52 + blocks.reduce((a, b) => a + hOf(b), 0), dpr = window.devicePixelRatio || 1;
+  const out = document.createElement("canvas");
+  out.width = Math.round(W * dpr); out.height = Math.round(H * dpr);
+  const g = out.getContext("2d");
+  g.scale(dpr, dpr);
+  g.fillStyle = css("--panel"); g.fillRect(0, 0, W, H);
+  const when = new Date(viewEnd * 1000), label = $("label").value.trim();
+  g.fillStyle = css("--ink"); g.font = "600 16px system-ui"; g.textBaseline = "alphabetic";
+  g.fillText(`${replay ? `Muse recording ${replay.folder}/${replay.name}` : "Muse live view"}${label ? " · " + label : ""}`, pad, 26);
+  g.fillStyle = css("--muted"); g.font = "12px system-ui";
+  g.fillText(`${when.toLocaleString()} (right edge) · window ${$("win").value} s · EEG filter ${$("filt").selectedOptions[0].text} · ` +
+    `EEG scale ${$("scale").value}${$("scale").value === "auto" ? "" : " µV"}`, pad, 44);
+  let y = 52;
+  for (const b of blocks) {
+    g.fillStyle = css("--ink"); g.font = "600 13px system-ui"; g.fillText(b.title, pad, y + 16);
+    const tw = g.measureText(b.title).width;
+    g.fillStyle = css("--muted"); g.font = "12px system-ui"; g.fillText(b.sub, pad + tw + 10, y + 16);
+    y += 24;
+    const h = +b.cv.dataset.h;
+    g.drawImage(b.cv, pad, y, b.cv.clientWidth, h);
+    y += h;
+    if (b.legend.length) {
+      let x = pad;
+      for (const [name, col] of b.legend) {
+        g.fillStyle = col; g.fillRect(x, y + 9, 12, 3); x += 17;
+        g.fillStyle = css("--muted"); g.fillText(name, x, y + 14); x += g.measureText(name).width + 14;
+      }
+      y += 20;
+    }
+    g.font = "12px ui-monospace, Consolas, monospace";
+    for (const line of b.lines) { g.fillStyle = css(line.includes("no contact") ? "--bad" : "--ink"); g.fillText(line, pad, y + 13); y += 16; }
+    y += 16;
+  }
+  const slug = x => x.replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+  const name = `muse_live_${stamp(when)}${label ? "_" + slug(label) : ""}${only ? "_" + slug(blocks[0].title) : ""}.png`;
+  out.toBlob(blob => {
+    download(blob, name);
+    if (!quiet) setMsg(`Picture saved to your downloads folder: ${name}`);
+  }, "image/png");
+}
+$("pic").onclick = () => {      // every plot as its own image, all from the same moment
+  const panels = [...$("main").children].filter(p => !p.hidden && p.querySelector("canvas"));
+  if (!panels.length) { setMsg("Nothing to save yet", true); return; }
+  panels.forEach(p => savePicture(p, true));
+  setMsg(`${panels.length} pictures saving to your downloads folder, one per plot (muse_live_<time>_<plot>.png). ` +
+    `If the browser asks whether this site may download multiple files, choose Allow.`);
+};
+addPicButton($("bandpanel"));
+try { $("bmode").value = localStorage.getItem("bmode") || "chan"; } catch (e) { }
+{     // ?bands=chan|wave|power opens with those plots shown (a link or bookmark can carry it)
+  const q = new URLSearchParams(location.search).get("bands");
+  if (q && [...$("bmode").options].some(o => o.value === q)) $("bmode").value = q;
+}
+$("bmode").onchange = () => { try { localStorage.setItem("bmode", $("bmode").value); } catch (e) { } };
+
+function setBandSet(v) {       // rebuild the band plots for the other set; the filtered history is already there
+  bset = v;
+  for (const x of [...(bandPanels || []), ...(chanPanels || [])]) x.p.remove();
+  bandPanels = chanPanels = null;
+  if (bandChans.length) { bandLegend(); if (bandHist.length) drawBandTable(bandHist[bandHist.length - 1]); }
+  buildCorrCards();
+}
+try { $("bset").value = localStorage.getItem("bset") || "std"; } catch (e) { }
+{     // ?set=fine opens with the 7-band set
+  const q = new URLSearchParams(location.search).get("set");
+  if (q && BAND_SETS[q]) $("bset").value = q;
+}
+setBandSet($("bset").value);
+$("bset").onchange = () => { setBandSet($("bset").value); try { localStorage.setItem("bset", bset); } catch (e) { } };
+if (!document.hidden) connect();      // a page opened in a background tab connects when first shown
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

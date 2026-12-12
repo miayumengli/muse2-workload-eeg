@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web Session — Junction Dispatcher</title>
+<style>
+:root { --bg: #20262a; --panel: #2b3236; --edge: #465056; --ink: #ece7da; --muted: #a9b0a8; --brass: #d3a23d;
+  --ok: #3fd17a; --bad: #e5483b; --warn: #f2c230; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); color: var(--ink);
+  font: 17px/1.45 "Segoe UI", system-ui, sans-serif; }
+#game { position: fixed; left: 0; right: 0; top: 34px; bottom: 0; width: 100%; height: calc(100% - 34px); border: 0; }
+#bar { position: fixed; left: 0; right: 0; top: 0; height: 34px; display: flex; align-items: center; gap: 14px; padding: 0 12px;
+  background: #171b1e; border-bottom: 1px solid #30383c; font-size: 14px; color: var(--muted); white-space: nowrap; z-index: 5; }
+#bar .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); display: inline-block; margin-right: 6px; }
+#bar .dot.ok { background: var(--ok); }
+#bar .chip { padding: 1px 6px; border-radius: 3px; font-variant-numeric: tabular-nums; }
+#bar .chip.ok { color: #1d1d1b; background: #5fae7c; } #bar .chip.bad { color: #fff; background: #b8473d; }
+#bar .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+#bar button { font-size: 13px; padding: 2px 10px; }
+#screen { position: fixed; inset: 34px 0 0 0; display: none; align-items: center; justify-content: center; background: rgba(22,26,29,0.94);
+  z-index: 4; overflow: auto; padding: 24px; box-sizing: border-box; }
+#screen.show { display: flex; }
+#screen.dim { background: rgba(22,26,29,0.72); }
+.sheet { width: min(860px, 100%); background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; padding: 26px 32px; box-sizing: border-box;
+  max-height: 100%; overflow: auto; }
+h1 { margin: 0 0 8px; font-size: 34px; color: var(--brass); line-height: 1.1; }
+h2 { margin: 18px 0 6px; font-size: 19px; }
+p { margin: 8px 0; }
+.muted { color: var(--muted); }
+.big { font-size: 22px; }
+.keyhint { margin-top: 18px; font-size: 20px; color: var(--brass); }
+kbd { display: inline-block; padding: 0 7px; border: 1px solid var(--edge); border-bottom-width: 2px; border-radius: 4px; background: #1d2326; font: 600 15px ui-monospace, Consolas, monospace; }
+button { font: inherit; font-size: 16px; font-weight: 600; color: var(--ink); background: rgba(255,255,255,0.08); border: 1px solid var(--edge);
+  border-radius: 4px; padding: 6px 14px; cursor: pointer; }
+button.primary { background: var(--brass); border-color: var(--brass); color: #231a06; }
+button:disabled { opacity: 0.45; cursor: default; }
+label.row { display: flex; gap: 10px; align-items: baseline; margin: 6px 0; }
+label.row > span:first-child { min-width: 150px; color: var(--muted); }
+input[type=text], select, textarea { font: inherit; color: var(--ink); background: #1d2326; border: 1px solid var(--edge); border-radius: 4px; padding: 4px 8px; }
+select { color-scheme: dark; }      /* the open list follows the dark page in Chrome and Edge */
+select option { color: var(--ink); background: #1d2326; }
+.err { color: #ff8b80; margin-top: 10px; min-height: 1.4em; }
+.chans { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 16px 0; }
+.chans div { border-radius: 6px; padding: 12px 8px; text-align: center; background: #3a4246; }
+.chans b { display: block; font-size: 30px; font-variant-numeric: tabular-nums; }
+.chans .ok { background: #2f6b45; } .chans .bad { background: #7d332c; }
+.hold { height: 10px; background: #1d2326; border-radius: 5px; overflow: hidden; } .hold i { display: block; height: 100%; width: 0; background: var(--ok); }
+table { border-collapse: collapse; margin: 10px 0; } td, th { padding: 4px 12px; border-bottom: 1px solid var(--edge); text-align: left; }
+th { color: var(--muted); font-weight: 500; }
+.cuebox { text-align: center; }
+.cuebox .cond { font-size: 64px; font-weight: 800; color: var(--brass); line-height: 1; margin: 6px 0 10px; }
+.cuebox .rule { font-size: 22px; }
+.count { font-size: 140px; font-weight: 800; color: var(--ink); text-align: center; line-height: 1; }
+.rest { text-align: center; }
+.rest .plus { font-size: 160px; font-weight: 700; line-height: 1; color: #fff; }
+.rest .clock { font: 700 44px Consolas, monospace; color: var(--brass); }
+.qrow { margin: 10px 0; } .qrow .q { font-weight: 600; } .qrow.cur .q { color: var(--brass); }
+.scale button { min-width: 42px; margin-right: 4px; } .scale button.sel { background: var(--brass); color: #1d1d1b; }
+.list button { display: block; margin: 6px 0; min-width: 260px; text-align: left; }
+#caption { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); max-width: 80%; z-index: 6; pointer-events: none;
+  background: rgba(10,12,14,0.82); color: var(--ink); padding: 6px 14px; border-radius: 6px; font-size: 16px; opacity: 0; transition: opacity 0.3s; }
+#caption.show { opacity: 1; }
+#ask { position: fixed; top: 46px; left: 50%; transform: translateX(-50%); z-index: 7; display: none; background: #5c2622; border: 1px solid var(--bad);
+  padding: 10px 18px; border-radius: 6px; font-size: 18px; }
+#ask.show { display: block; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <span><span class="dot" id="eegDot"></span><span id="eegText">EEG: connecting…</span></span>
+  <span id="chips"></span>
+  <span class="grow" id="where">Setup</span>
+  <span id="left"></span>
+  <button id="noteBtn" disabled title="Add a timestamped note (between segments)">Note</button>
+</div>
+<iframe id="game" src="game.html" title="Junction Dispatcher"></iframe>
+<div id="screen"><div class="sheet" id="sheet"></div></div>
+<div id="ask"></div>
+<div id="caption"></div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const P = new URLSearchParams(location.search);
+
+  // ---------------------------------------------------------------- settings (as eeg_session_runner.py)
+  const DRY = P.has('dry');                       // ?dry: 12 s blocks and rest segments, for trying the flow out
+  const BASELINE_SEC = DRY ? 12 : 120;
+  const EYES_CLOSED_SEC = DRY ? 12 : 30;
+  const COUNTDOWN_SEC = 3, COUNTDOWN_STEP_S = 1.5;
+  const CONTACT_OK = 30, QUALITY_HOLD_S = 5, DROPOUT_SEC = 2;
+  const PAUSE_AFTER_FIRST_BLOCK = true;
+  const ROUNDS = [
+    ['autopilot', 'easy', 'hard', 'medium'],
+    ['easy', 'medium', 'autopilot', 'hard'],
+    ['medium', 'hard', 'easy', 'autopilot'],
+    ['hard', 'autopilot', 'medium', 'easy'],
+  ];
+  const DESIGNS = {
+    1: ['3.5 min x 3 rounds', 210, ROUNDS.slice(0, 3)],
+    2: ['2.5 min x 4 rounds', 150, ROUNDS],
+    3: ['2 min x 5 rounds', 120, ROUNDS.concat([ROUNDS[0]])],
+    4: ['1 min x 4 rounds (quick game evaluation)', 60, ROUNDS],
+    5: ['3 min x 4 rounds', 180, ROUNDS],
+  };
+  const SINGLE_MIN = [2.5, 5, 10, 20];            // single-mode test: one block of one mode, this long
+  const GAMES = {
+    'v3.1': 'Junction Dispatcher v3.1 web session (as v3; gray passenger trains on autopilot, easy, medium)',
+    'v3': 'Junction Dispatcher v3 web session (autopilot, easy, medium, hard)',
+  };
+  // the page sets the rule itself, so the cues say what to do, not which key to press
+  const CUES = {
+    autopilot: 'Autopilot. Hands off, just watch.',
+    easy: 'Easy rule. Follow the arrow.',
+    medium: 'Medium rule. Cargo own color, passenger follows the arrow.',
+    hard: "Hard rule. Cargo goes one track right of the previous cargo's color, passenger follows the arrow.",
+  };
+  const NAMES = { autopilot: 'Autopilot', easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+  const RULES = {
+    autopilot: 'Hands off: the trains route themselves',
+    easy: 'Follow the arrow',
+    medium: 'Cargo: own color · Passenger: follow the arrow',
+    hard: 'Cargo: one track right of the previous cargo’s color · Passenger: follow the arrow',
+  };
+  const RATINGS = ['focus', 'frustration', 'effort', 'fatigue'];
+  // Tester names: generic by default. For real names, put a JSON list in web/testers.json,
+  // e.g. ["Tester A", "Tester B"]; that file stays local and is not published.
+  let TESTERS = ['Tester A', 'Tester B'];
+  async function loadTesters() {
+    try {
+      const r = await fetch('testers.json', { cache: 'no-store' });
+      if (r.ok) { const t = await r.json(); if (Array.isArray(t) && t.length) TESTERS = t.map(String); }
+    } catch (e) { /* no local list: keep the defaults */ }
+  }
+
+  // ---------------------------------------------------------------- recorder link
+  async function post(path, body, tries = 4) {
+    for (let i = 0; ; i++) {
+      try {
+        const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+        const j = await r.json();
+        if (!r.ok) { const e = new Error(j.error || r.statusText); e.status = r.status; throw e; }
+        return j;
+      } catch (e) {
+        if (e.status || i >= tries - 1) throw e;
+        await sleep(300);
+      }
+    }
+  }
+  // every event is stamped by the recorder on the EEG clock; returns that time (Unix seconds)
+  async function ev(event, round = '', block = '', condition = '', note = '') {
+    try { return (await post('/api/event', { event, round, block, condition, note })).t; }
+    catch (e) { showError('Could not log "' + event + '": ' + e.message + '. Is recorder.py still running?'); return Date.now() / 1000; }
+  }
+  const eeg = { healthy: false, stream: false, noise: null, dropouts: 0, polled: 0, source: '' };
+  let session = null;             // set once the recorder has opened the session files
+  let inSegment = false, checking = false, wasHealthy = null;
+  async function poll() {
+    try {
+      const s = await (await fetch('/api/status', { cache: 'no-store' })).json();
+      Object.assign(eeg, s); eeg.polled = performance.now();
+    } catch (e) { /* recorder unreachable: lost() turns true after DROPOUT_SEC */ }
+    const up = healthy();
+    // between segments, say when the EEG drops or comes back (not while a check screen is showing it)
+    if (session && !inSegment && !checking && wasHealthy !== null && up !== wasHealthy) {
+      if (!up) { beep('Basso'); say('Warning. EEG signal lost.', true); } else { beep('Glass'); say('EEG back.'); }
+    }
+    wasHealthy = up;
+    drawBar(); drawChans();
+  }
+  const healthy = () => eeg.healthy && performance.now() - eeg.polled < DROPOUT_SEC * 1000 + 500;
+  const vals = () => eeg.noise ? ['TP9', 'AF7', 'AF8', 'TP10'].map((c, i) => c + '=' + Math.round(eeg.noise[i])).join(' ') : '';
+  const allOk = () => healthy() && eeg.noise && eeg.noise.every(v => v < CONTACT_OK);
+  setInterval(poll, 250); poll();
+
+  function drawBar() {
+    const up = healthy();
+    $('eegDot').className = 'dot' + (up ? ' ok' : '');
+    $('eegText').textContent = !eeg.polled ? 'Recorder not reachable — run recorder.py' :
+      (up ? 'EEG ' + (eeg.source === 'fake' ? '(synthetic)' : 'streaming') : eeg.stream ? 'EEG LOST' : 'Waiting for the Muse stream') +
+      (eeg.dropouts ? ' · ' + eeg.dropouts + ' dropout' + (eeg.dropouts > 1 ? 's' : '') : '');
+    $('chips').innerHTML = up && eeg.noise ? ['TP9', 'AF7', 'AF8', 'TP10'].map((c, i) =>
+      '<span class="chip ' + (eeg.noise[i] < CONTACT_OK ? 'ok' : 'bad') + '">' + c + ' ' + Math.round(eeg.noise[i]) + '</span>').join(' ') : '';
+  }
+  function drawChans() {
+    document.querySelectorAll('.chans').forEach(el => {
+      el.innerHTML = ['TP9', 'AF7', 'AF8', 'TP10'].map((c, i) => {
+        if (!healthy() || !eeg.noise) return '<div>' + c + '<b>–</b>waiting</div>';
+        const v = eeg.noise[i], ok = v < CONTACT_OK;
+        return '<div class="' + (ok ? 'ok' : 'bad') + '">' + c + '<b>' + Math.round(v) + '</b>' + (ok ? 'OK' : 'BAD') + '</div>';
+      }).join('');
+    });
+  }
+
+  // ---------------------------------------------------------------- sound and speech
+  let ac = null;
+  const TONES = { Glass: [880, 150], Basso: [220, 450], Hero: [660, 300], Ping: [1200, 120] };
+  function beep(name) {
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      const [f, ms] = TONES[name] || TONES.Glass, o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = f; g.gain.setValueAtTime(0.15, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + ms / 1000);
+      o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + ms / 1000);
+    } catch (e) { }
+  }
+  let voice = null;
+  function pickVoice() {
+    const v = speechSynthesis.getVoices().filter(x => /^en/i.test(x.lang));
+    voice = v.find(x => /David/.test(x.name)) || v.find(x => x.localService) || v[0] || null;
+  }
+  if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+  // Lines wait for the one being spoken to finish, so no instruction is cut off. Urgent lines ("Go", EEG lost,
+  // "One minute left") cut in at once and drop anything still queued. waitSpeech() waits for the queue.
+  let chain = Promise.resolve(), gen = 0, capT = 0;
+  function speakNow(text) {
+    $('caption').textContent = text; $('caption').className = 'show';
+    clearTimeout(capT); capT = setTimeout(() => $('caption').className = '', 2500 + text.length * 60);
+    if (!window.speechSynthesis) return sleep((2.3 + text.length / 12) * 1000);
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    if (voice) u.voice = voice;
+    const done = new Promise(res => {
+      u.onend = u.onerror = res;
+      setTimeout(res, (2.3 + text.length / 12) * 1000 + 1500);   // in case the browser never reports the end
+    });
+    speechSynthesis.speak(u);
+    return done;
+  }
+  function say(text, urgent) {
+    if (urgent) { gen++; chain = speakNow(text); return; }
+    const g = gen;
+    chain = chain.then(() => g === gen ? speakNow(text) : null);
+  }
+  const waitSpeech = () => Promise.race([chain, sleep(20000)]);
+
+  // ---------------------------------------------------------------- game
+  const frame = $('game');
+  const game = () => frame.contentWindow.gameApi;
+  const focusGame = () => { try { frame.focus(); frame.contentWindow.focus(); } catch (e) { } };
+  window.onGameTrial = row => { if (session) post('/api/trial', row, 2).catch(() => { }); };
+  async function saveGame() {
+    try { if (session && game()) await post('/api/game', { csv: game().csv() }); }
+    catch (e) { showError('Could not save the game log: ' + e.message); }
+  }
+
+  // ---------------------------------------------------------------- keys (from this page and from the game frame)
+  let keyWait = null, abortAsked = false, abortNow = false;
+  const norm = k => k === ' ' ? 'Space' : k.length === 1 ? k.toLowerCase() : k;
+  function onKey(e) {
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;   // typing a note, comment or ID
+    const k = norm(e.key);
+    if (inSegment) {          // during a segment only Escape (abort?) and then Y / anything else
+      if (abortAsked) { abortAsked = false; $('ask').className = ''; if (k === 'y') abortNow = true; e.preventDefault(); }
+      else if (k === 'Escape') { abortAsked = true; $('ask').textContent = 'Abort this segment? Y = abort, any other key = carry on'; $('ask').className = 'show'; }
+      return;
+    }
+    if (keyWait && (!keyWait.keys || keyWait.keys.has(k))) { const w = keyWait; keyWait = null; e.preventDefault(); w.resolve(k); }
+  }
+  window.addEventListener('keydown', onKey);
+  frame.addEventListener('load', () => frame.contentWindow.addEventListener('keydown', onKey));
+  const waitKey = keys => new Promise(resolve => { keyWait = { keys: keys ? new Set(keys) : null, resolve }; });
+  // a step that waits for Enter; Q asks to stop the session
+  class Stop extends Error { }
+  async function enter(keys = ['Enter']) {
+    for (;;) {
+      const k = await waitKey(keys.concat(['q']));
+      if (k !== 'q') return k;
+      await confirmStop();
+    }
+  }
+  // Q was pressed: Y throws Stop, any other key puts the screen back
+  async function confirmStop() {
+    const back = $('sheet').innerHTML, shown = $('screen').className;
+    sheet('<h1>Stop the session?</h1><p>The data so far is kept.</p><p class="keyhint"><kbd>Y</kbd> stop &nbsp; any other key: carry on</p>');
+    if (await waitKey(null) === 'y') throw new Stop();
+    $('sheet').innerHTML = back; $('screen').className = shown; drawChans();
+  }
+
+  // ---------------------------------------------------------------- screens
+  function sheet(html, dim) { $('sheet').innerHTML = html; $('screen').className = 'show' + (dim ? ' dim' : ''); drawChans(); }
+  function hideScreen() { $('screen').className = ''; focusGame(); }
+  function where(t) { $('where').textContent = t; }
+  function showError(msg) { const el = document.querySelector('#sheet .err'); if (el) el.textContent = msg; else console.error(msg); }
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  $('noteBtn').onclick = async () => {
+    if (!session || inSegment) return;
+    const text = prompt('Note (saved with a timestamp in the events file):');
+    if (text && text.trim()) { await ev('note', cur.round, cur.block, cur.cond, text.trim()); say('Noted.'); }
+    focusGame();
+  };
+  const cur = { round: '', block: '', cond: '' };
+
+  // ---------------------------------------------------------------- checks
+  async function waitForEeg() {
+    let said = false, since = null;
+    for (;;) {
+      if (healthy()) { since = since || performance.now(); if (performance.now() - since > 1500) { checking = false; return; } }
+      else {
+        since = null;
+        if (!said) {
+          checking = true;
+          beep('Basso'); say('No EEG data.', true); said = true;
+          sheet('<h1>No EEG data</h1><p>The Muse stream is not coming in. Check BlueMuse (is it streaming?) and the headset.</p>' +
+            '<p class="muted">This continues by itself once the data is back.</p><div class="chans"></div>' +
+            '<p class="keyhint"><kbd>Q</kbd> stop the session</p>');
+        }
+      }
+      const k = await Promise.race([waitKey(['q']), sleep(250).then(() => null)]);
+      keyWait = null;
+      if (k === 'q') await confirmStop();
+    }
+  }
+  async function contactCheck(label, rnd = '') {
+    checking = true;
+    try { await contactLoop(label, rnd); } finally { checking = false; }
+  }
+  async function contactLoop(label, rnd) {
+    say('Check the headset fit.');
+    for (;;) {
+      checking = true;
+      await waitForEeg();
+      where('Contact check (' + label + ')');
+      sheet('<h1>Contact check</h1><p class="muted">' + esc(label) + '</p><p>Adjust the headset until all four channels say OK (noise below ' +
+        CONTACT_OK + ' µV).</p><div class="chans"></div><p class="keyhint">Press <kbd>Enter</kbd> when all four are OK</p>');
+      await enter();
+      const v = vals();
+      if (allOk()) { await ev('fit_check', rnd, '', '', label + ': ' + v); return; }
+      sheet('<h1>Some channels are BAD</h1><p>' + esc(v || 'no EEG data') + '</p><div class="chans"></div>' +
+        '<p class="keyhint"><kbd>Y</kbd> continue anyway &nbsp; any other key: keep adjusting</p>');
+      if (await waitKey(null) === 'y') { await ev('fit_check', rnd, '', '', label + ' (accepted with bad channels): ' + v); return; }
+    }
+  }
+  // after an EEG loss: all four channels OK for QUALITY_HOLD_S seconds, then Enter records the segment again (G skips the wait)
+  async function recheck(what, rnd = '', blk = '', cond = '') {
+    checking = true;
+    const was = $('where').textContent;
+    try { await recheckLoop(what, rnd, blk, cond); } finally { checking = false; where(was); }
+  }
+  async function recheckLoop(what, rnd, blk, cond) {
+    say('Checking the signal. Adjust the headset until all four channels are OK.');
+    where('Signal re-check');
+    sheet('<h1>Signal re-check</h1><p>Adjust the headset until all four channels stay OK for ' + QUALITY_HOLD_S + ' s. ' +
+      'Then the ' + esc(what) + ' is recorded again from the start.</p><div class="chans"></div><div class="hold"><i id="holdBar"></i></div>' +
+      '<p class="keyhint" id="recheckHint">Waiting for a good signal… (<kbd>G</kbd> redo anyway)</p>');
+    let okSince = null, announced = false, reason, last = '';
+    for (;;) {
+      if (allOk()) { okSince = okSince || performance.now(); last = vals(); } else okSince = null;
+      const held = okSince ? (performance.now() - okSince) / 1000 : 0, ready = held >= QUALITY_HOLD_S;
+      $('holdBar').style.width = Math.min(100, 100 * held / QUALITY_HOLD_S) + '%';
+      $('recheckHint').innerHTML = (ready ? 'PASS — press <kbd>Enter</kbd> to record the ' + esc(what) + ' again'
+        : 'Good for ' + held.toFixed(0) + ' / ' + QUALITY_HOLD_S + ' s… (<kbd>G</kbd> redo anyway)') + ' &nbsp; <kbd>Q</kbd> stop the session';
+      if (ready && !announced) { beep('Glass'); say('Signal good. Press Enter to record the ' + what + ' again.'); announced = true; }
+      if (!ready) announced = false;
+      const k = await Promise.race([waitKey(['Enter', 'g', 'q']), sleep(250).then(() => null)]);
+      keyWait = null;
+      if (k === 'q') { await confirmStop(); continue; }
+      if (k === 'Enter' && ready) { reason = 'signal OK'; break; }
+      if (k === 'g') { reason = 'redo started by operator before the signal passed'; break; }
+    }
+    await ev('signal_recheck', rnd, blk, cond, reason + ': ' + (last || vals()));
+  }
+
+  // ---------------------------------------------------------------- timed segments
+  // Returns { t0, t1, aborted, eegLost } with t0/t1 on the recorder's clock.
+  async function timedSegment(kind, secs, o = {}) {
+    const { rnd = '', blk = '', cond = '', endSay = 'Stop. Block over.', screen = '' } = o;
+    const segName = { block: 'Block', baseline: 'Baseline', eyesclosed: 'Eyes-closed segment' }[kind] || 'Segment';
+    await waitSpeech();               // let the spoken cue finish: "Go" would otherwise cut it off
+    const drops0 = eeg.dropouts;
+    const lostEarly = () => !healthy() || eeg.dropouts > drops0;
+    for (let i = COUNTDOWN_SEC; i >= 0; i--) {
+      // EEG lost during the countdown: nothing recorded yet, so re-check the signal and count down again
+      if (lostEarly()) { await recheck(segName.toLowerCase(), rnd, blk, cond); return Object.assign(await timedSegment(kind, secs, o), { rechecked: true }); }
+      if (i === 0) break;
+      sheet((kind === 'block' ? '<div class="cuebox"><div class="cond">' + NAMES[cond] + '</div><div class="rule">' + esc(RULES[cond]) + '</div></div>'
+        : '<div class="rest"><div class="muted big">' + esc(screen) + '</div></div>') + '<div class="count">' + i + '</div>', kind === 'block');
+      await sleep(COUNTDOWN_STEP_S * 1000);
+    }
+    abortAsked = abortNow = false; $('ask').className = '';
+    inSegment = true;
+    if (kind === 'block') { game().block(cond); hideScreen(); }
+    else sheet('<div class="rest"><div class="muted big">' + esc(screen) + '</div><div class="plus">+</div><div class="clock" id="restClock"></div></div>');
+    beep('Glass'); say('Go', true);
+    const t0 = await ev(kind + '_start', rnd, blk, cond);
+    const end = performance.now() + secs * 1000;
+    let last = null, res = { t0, aborted: false, eegLost: false };
+    try {
+      for (;;) {
+        await sleep(100);
+        if (!healthy()) {
+          if (kind === 'block') game().hold('EEG lost');
+          res.t1 = await ev(kind + '_aborted', rnd, blk, cond, 'EEG lost - data discarded'); res.eegLost = true;
+          beep('Basso'); say('EEG lost. ' + segName + ' stopped, data discarded. Check the headset.', true);
+          break;
+        }
+        if (abortNow) {
+          if (kind === 'block') game().hold('aborted');
+          res.t1 = await ev(kind + '_aborted', rnd, blk, cond); res.aborted = true;
+          break;
+        }
+        const left = (end - performance.now()) / 1000;
+        if (left <= 0) {
+          if (kind === 'block') game().hold('block end');
+          res.t1 = await ev(kind + '_end', rnd, blk, cond);
+          beep('Hero'); say(endSay);
+          break;
+        }
+        const rem = Math.round(left), s = Math.ceil(left);
+        $('left').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ' left';
+        if ($('restClock')) $('restClock').textContent = $('left').textContent.replace(' left', '');
+        if (rem !== last && rem === 60 && secs > 60) say('One minute left', true);   // never at the start of a 1-minute block
+        last = rem;
+      }
+    } finally {
+      inSegment = false; abortAsked = false; $('ask').className = ''; $('left').textContent = '';
+    }
+    return res;
+  }
+
+  // ---------------------------------------------------------------- check-in
+  async function checkin(rnd, conds) {
+    beep('Ping'); say('Check in. Rate how you feel.');
+    await ev('checkin_start', rnd);
+    where('Check-in after round ' + rnd);
+    const a = {};
+    const draw = () => {
+      const curQ = RATINGS.find(r => !a[r]);
+      sheet('<h1>Check-in: round ' + rnd + '</h1><p class="muted">1 = very low, 7 = very high. Number keys or click; Backspace undoes.</p>' +
+        RATINGS.map(r => '<div class="qrow' + (r === curQ ? ' cur' : '') + '"><div class="q">' + r[0].toUpperCase() + r.slice(1) + '</div><div class="scale">' +
+          [1, 2, 3, 4, 5, 6, 7].map(v => '<button data-r="' + r + '" data-v="' + v + '"' + (a[r] === v ? ' class="sel"' : '') + '>' + v + '</button>').join('') + '</div></div>').join(''));
+      document.querySelectorAll('#sheet .scale button').forEach(b => b.onclick = () => { a[b.dataset.r] = +b.dataset.v; draw(); kick(); });
+    };
+    let kick = () => { };
+    while (RATINGS.some(r => !a[r])) {
+      draw();
+      const k = await new Promise(res => { kick = () => res(null); waitKey(['1', '2', '3', '4', '5', '6', '7', 'Backspace']).then(res); });
+      keyWait = null;
+      if (k === 'Backspace') { const done = RATINGS.filter(r => a[r]); if (done.length) delete a[done[done.length - 1]]; }
+      else if (k) a[RATINGS.find(r => !a[r])] = +k;
+    }
+    let hardest = conds[0];           // a single-mode test has only one block to choose from
+    if (conds.length > 1) {
+      sheet('<h1>Hardest block this round</h1><div class="list">' + conds.map((c, i) => '<button data-i="' + i + '">' + (i + 1) + '. ' + NAMES[c] + '</button>').join('') +
+        '</div><p class="muted">Number key or click.</p>');
+      hardest = await new Promise(res => {
+        document.querySelectorAll('#sheet .list button').forEach(b => b.onclick = () => res(conds[+b.dataset.i]));
+        waitKey(conds.map((_, i) => String(i + 1))).then(k => res(conds[+k - 1]));
+      });
+      keyWait = null;
+    }
+    sheet('<h1>Comment (optional)</h1><p><input type="text" id="comment" style="width:100%" autocomplete="off"></p>' +
+      '<p class="keyhint">Press <kbd>Enter</kbd> to save</p>');
+    const c = $('comment'); c.focus();
+    const comment = await new Promise(res => c.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); res(c.value.trim()); } }));
+    await post('/api/checkin', Object.assign({ round: rnd, hardest, comment }, a));
+    await ev('checkin_end', rnd);
+    focusGame();
+  }
+
+  // ---------------------------------------------------------------- setup
+  async function setup() {
+    await loadTesters();
+    const d = new Date(), p2 = n => String(n).padStart(2, '0');
+    const defId = 'session_' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '_' + p2(d.getHours()) + p2(d.getMinutes());
+    where('Setup');
+    sheet('<h1>EEG session</h1><p class="muted">Junction Dispatcher, run in the browser. The recorder (recorder.py) saves the EEG and every event on one clock.' +
+      (DRY ? ' <b style="color:var(--warn)">DRY RUN: 12 s blocks and rest segments.</b>' : '') + '</p>' +
+      '<label class="row"><span>Session ID</span><input type="text" id="sid" value="' + defId + '" autocomplete="off" spellcheck="false"></label>' +
+      '<label class="row"><span>Tester</span><select id="tester"><option value="">— choose —</option>' +
+        TESTERS.map(n => '<option>' + n + '</option>').join('') + '</select></label>' +
+      '<label class="row"><span>Test</span><select id="mode"><option value="">All four modes (block design)</option>' +
+        Object.keys(NAMES).map(c => '<option value="' + c + '">Single mode: ' + NAMES[c] + ' only</option>').join('') + '</select></label>' +
+      '<label class="row" id="designRow"><span>Block design</span><select id="design">' + Object.entries(DESIGNS).map(([k, [lab, secs, r]]) =>
+        '<option value="' + k + '"' + (k === '2' ? ' selected' : '') + '>' + lab + ' — ' + r.length * 4 + ' blocks, ' + Math.round(r.length * 4 * secs / 60) + ' min of task</option>').join('') + '</select></label>' +
+      '<label class="row" id="lenRow" style="display:none"><span>Length</span><select id="len">' +
+        SINGLE_MIN.map(m => '<option value="' + m + '"' + (m === 5 ? ' selected' : '') + '>' + m + ' min, one block</option>').join('') + '</select></label>' +
+      '<label class="row"><span>Game</span><select id="gameV">' + Object.entries(GAMES).map(([k, lab]) => '<option value="' + k + '">' + lab + '</option>').join('') + '</select></label>' +
+      '<label class="row"><span>Time per train</span><select id="pace"><option>3</option><option selected>3.5</option><option>4</option><option>5</option></select>&nbsp;s</label>' +
+      '<label class="row"><span>Berger check</span><span><input type="checkbox" id="berger" checked> eyes-closed segment (+' + EYES_CLOSED_SEC + ' s) and alpha check</span></label>' +
+      '<label class="row"><span>First session?</span><select id="first"><option value="auto">from the ID (P02_S01 = first)</option><option value="yes">yes, new tester</option><option value="no">no, returning tester</option></select></label>' +
+      '<label class="row"><span>Practice done?</span><select id="practice"><option value="done">yes, 3-min practice done</option><option value="not done">no</option></select>' +
+      '&nbsp;<a href="game.html" target="_blank" style="color:var(--brass)">open the game for practice</a></label>' +
+      '<label class="row" id="owRow" style="display:none"><span>Overwrite</span><span><input type="checkbox" id="overwrite"> replace the existing files for this ID</span></label>' +
+      '<p class="err" id="err"></p><p><button class="primary" id="go">Start session</button></p>' +
+      '<p class="muted">During a block: <kbd>Esc</kbd> then <kbd>Y</kbd> aborts it. At any Enter prompt: <kbd>Q</kbd> stops the session. The participant only needs the arrow keys (or A S D) and Enter / Space.</p>');
+    $('mode').onchange = () => { const one = !!$('mode').value; $('designRow').style.display = one ? 'none' : ''; $('lenRow').style.display = one ? '' : 'none'; };
+    return new Promise(resolve => {
+      $('go').onclick = async () => {
+        const sid = $('sid').value.trim(), err = $('err');
+        if (!/^[A-Za-z0-9_-]+$/.test(sid)) { err.textContent = 'Use only letters, digits, _ and - (e.g. P02_S01).'; return; }
+        if (!$('tester').value) { err.textContent = 'Choose the tester.'; return; }
+        if (!game()) { err.textContent = 'The game has not loaded yet.'; return; }
+        const m = /^P\d+_S(\d+)[a-z]?$/.exec(sid);
+        const first = $('first').value === 'auto' ? (m ? +m[1] === 1 : true) : $('first').value === 'yes';
+        const opts = { sid, tester: $('tester').value, design: $('design').value, mode: $('mode').value, len: +$('len').value, version: $('gameV').value, pace: +$('pace').value, berger: $('berger').checked,
+          practice: first ? $('practice').value : 'not needed (returning tester)' };
+        beep('Ping'); say('Starting.');     // also unlocks sound and speech, which browsers allow only after a click
+        $('go').disabled = true; err.textContent = '';
+        try { await post('/api/start', { sid, overwrite: $('overwrite').checked }); }
+        catch (e) { err.textContent = e.message; $('go').disabled = false; if (e.status === 409) $('owRow').style.display = ''; return; }
+        resolve(opts);
+      };
+    });
+  }
+
+  // ---------------------------------------------------------------- the session (eeg_session_runner.main)
+  async function run() {
+    const o = await setup();
+    const [design, blockSec, rounds] = o.mode
+      ? ['single mode: ' + o.mode + ', ' + o.len + ' min x 1 block', o.len * 60, [[o.mode]]]
+      : DESIGNS[o.design];
+    const secs = DRY ? 12 : blockSec;
+    session = o.sid; $('noteBtn').disabled = false;
+    window.addEventListener('beforeunload', e => { if (session) { e.preventDefault(); e.returnValue = ''; } });
+    game().init({ version: o.version, pace: o.pace, sid: o.sid });
+    await ev('session_start', '', '', '', o.sid);
+    await ev('tester', '', '', '', o.tester);
+    await ev('design', '', '', '', design + ', ' + secs + ' s blocks' + (DRY ? ' (dry run)' : ''));
+    await ev('game', '', '', '', GAMES[o.version] + ', ' + o.pace + ' s per train');
+    await ev('practice', '', '', '', o.practice);
+    let summary;
+    try {
+      await contactCheck('initial');
+      for (;;) {
+        say('Baseline. Eyes open, relax, and look at the cross on the screen.');
+        where('Baseline');
+        sheet('<h1>Baseline</h1><p class="big">Eyes open, relaxed, looking at the + on the screen.</p><p class="keyhint">Press <kbd>Enter</kbd> to start</p>');
+        await enter();
+        await waitForEeg();
+        const open = await timedSegment('baseline', BASELINE_SEC, { endSay: 'Baseline done. Relax.', screen: 'Eyes open — look at the +' });
+        if (open.eegLost) { await recheck('baseline'); continue; }
+        if (!o.berger) { await ev('berger_check', '', '', '', 'skipped'); break; }
+        say('Next: eyes closed. Relax and keep your eyes closed until you hear open your eyes.');
+        where('Eyes closed');
+        sheet('<h1>Eyes closed</h1><p class="big">Relaxed, eyes closed, head still, until you hear “open your eyes”.</p><p class="keyhint">Press <kbd>Enter</kbd> to start</p>');
+        await enter();
+        await waitForEeg();
+        const closed = await timedSegment('eyesclosed', EYES_CLOSED_SEC, { endSay: 'Open your eyes.', screen: 'Eyes closed' });
+        if (closed.eegLost) { await recheck('baseline and eyes-closed segment'); continue; }
+        let b;
+        try { b = await post('/api/berger', { open: [open.t0, open.t1], closed: [closed.t0, closed.t1] }); }
+        catch (e) { b = { verdict: 'NO DATA', rows: [], error: e.message }; }
+        await ev('berger_check', '', '', '', b.verdict);
+        if (b.verdict === 'PASS') break;
+        say('Alpha check failed. Look at the screen.');
+        sheet('<h1>Berger check: ' + b.verdict + '</h1><p>Alpha (8–13 Hz) did not rise with the eyes closed. Re-wet or reseat the ear sensors and repeat.</p>' +
+          '<table><tr><th></th><th>open dB</th><th>closed dB</th><th>difference</th></tr>' + b.rows.map(r =>
+            '<tr><td>' + r.name + '</td><td>' + r.open + '</td><td>' + r.closed + '</td><td>' + (r.diff > 0 ? '+' : '') + r.diff + '</td></tr>').join('') + '</table>' +
+          '<p class="keyhint"><kbd>R</kbd> refit and redo both rest segments &nbsp; <kbd>Enter</kbd> continue anyway</p>');
+        if (await enter(['r', 'Enter']) !== 'r') break;
+        await contactCheck('refit after Berger check');
+      }
+      let first = true, seenDrops = eeg.dropouts;
+      for (let r = 1; r <= rounds.length; r++) {
+        const conds = rounds[r - 1];
+        await contactCheck('start of round ' + r, r);     // a sensor can slip during a round, so confirm all 4 channels first
+        seenDrops = eeg.dropouts;
+        for (let b = 1; b <= conds.length; b++) {
+          const cond = conds[b - 1];
+          Object.assign(cur, { round: r, block: b, cond });
+          let attempt = 1, seg;
+          for (;;) {
+            if (eeg.dropouts > seenDrops) {          // lost between segments: the headset may have moved
+              await recheck('block', r, b, cond); seenDrops = eeg.dropouts;
+            }
+            where('Round ' + r + '/' + rounds.length + ' · block ' + b + '/' + conds.length + ' · ' + NAMES[cond] + (attempt > 1 ? ' (repeat)' : ''));
+            say((attempt > 1 ? 'Repeat block' : 'Next block') + ': ' + CUES[cond]);
+            sheet('<div class="cuebox"><p class="muted">Round ' + r + ' of ' + rounds.length + ' · block ' + b + ' of ' + conds.length + (attempt > 1 ? ' · repeat' : '') + '</p>' +
+              '<div class="cond">' + NAMES[cond] + '</div><div class="rule">' + esc(RULES[cond]) + '</div>' +
+              '<p class="keyhint">Press <kbd>Enter</kbd> or <kbd>Space</kbd> to start</p></div>', true);
+            focusGame();
+            await enter(['Enter', 'Space']);
+            await waitForEeg();
+            seg = await timedSegment('block', secs, { rnd: r, blk: b, cond });
+            await saveGame();
+            if (seg.rechecked) seenDrops = eeg.dropouts;   // the countdown's re-check has confirmed the signal
+            if (seg.eegLost) {
+              await recheck('block', r, b, cond); seenDrops = eeg.dropouts;
+              await ev('block_redo', r, b, cond, 'EEG lost - data discarded');
+              attempt++; continue;
+            }
+            if (!seg.aborted) break;
+            sheet('<h1>Block aborted</h1><p class="keyhint"><kbd>Enter</kbd> redo the block &nbsp; <kbd>N</kbd> keep it and go on</p>');
+            if (await enter(['Enter', 'n']) === 'n') { await ev('block_kept', r, b, cond, 'aborted, kept'); break; }
+            await ev('block_redo', r, b, cond, 'aborted');
+            attempt++;
+          }
+          if (first && PAUSE_AFTER_FIRST_BLOCK) {
+            first = false;
+            let q;
+            try { q = await post('/api/qc', { t0: seg.t0, t1: seg.t1 }); } catch (e) { q = { ok: false, note: e.message, channels: [] }; }
+            await ev('qc_check', r, b, cond, q.ok ? 'good' : 'problem');
+            say(q.ok ? 'Data check done. Look at the screen.' : 'Data problem. Look at the screen.');
+            sheet('<h1>Data check: ' + (q.ok ? 'GOOD' : 'PROBLEM') + '</h1><p>Round ' + r + ' block ' + b + ' (' + cond + '): ' +
+              (q.seconds !== undefined ? q.seconds + ' s of EEG in ' + q.of + ' s (' + q.pct + '%)' : '') +
+              (q.longest_gap !== undefined ? ', longest gap ' + q.longest_gap + ' s' : '') + '</p>' + (q.note ? '<p>' + esc(q.note) + '</p>' : '') +
+              '<table><tr><th>channel</th><th>noise µV</th><th>bad epochs</th><th></th></tr>' + q.channels.map(c =>
+                '<tr><td>' + c.ch + '</td><td>' + c.noise + '</td><td>' + c.bad_pct + '%</td><td>' + (c.ok ? 'OK' : 'BAD') + '</td></tr>').join('') + '</table>' +
+              '<p class="keyhint"><kbd>Enter</kbd> continue &nbsp; <kbd>Q</kbd> stop the session</p>');
+            await enter();
+          }
+        }
+        await checkin(r, conds);
+      }
+      await ev('session_end');
+      say('Session complete. Nice work.');
+    } catch (e) {
+      if (!(e instanceof Stop)) { console.error(e); await ev('session_aborted', '', '', '', 'page error: ' + e.message); }
+      else { say('Session stopped. Data saved.', true); await ev('session_aborted'); }
+    } finally {
+      try { game().hold('session end'); } catch (e) { }
+      await saveGame();
+      try { summary = await post('/api/stop'); } catch (e) { summary = { error: e.message }; }
+      session = null; $('noteBtn').disabled = true; where('Done');
+      sheet('<h1>Session saved</h1>' + (summary.error ? '<p class="err">' + esc(summary.error) + '</p>' :
+        '<p>' + summary.eeg_min + ' min of EEG over a ' + summary.session_min + ' min session, ' + summary.dropouts + ' dropout(s).</p>' +
+        '<p>Files in <code>' + esc(summary.folder) + '</code>:<br><code>' + ['eeg', 'events', 'checkins', 'trials', 'game'].map(k => esc(summary.sid) + '_' + k + '.csv').join('<br>') + '</code></p>') +
+        '<p class="muted">Reload the page for a new session.</p>');
+    }
+  }
+  run();
+})();
+</script>
+</body>
+</html>

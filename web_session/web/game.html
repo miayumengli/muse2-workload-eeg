@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Junction Dispatcher v3.1 — train routing task</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #3a4346; --panel: #2f3634; --panel-edge: #4a5450;
+  --ink: #ece7da; --muted: #a9b0a8; --brass: #d3a23d;
+  --sig-red: #e5483b; --sig-amber: #f2c230; --sig-green: #3fd17a; --sig-blue: #4f8fe0;
+  --overlay: rgba(36, 42, 41, 0.94);
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #1d2324; --panel: #232a29; --panel-edge: #3a4441; --overlay: rgba(24, 29, 28, 0.95); }
+}
+:root[data-theme="dark"] { --bg: #1d2324; --panel: #232a29; --panel-edge: #3a4441; --overlay: rgba(24, 29, 28, 0.95); }
+*, *::before, *::after { box-sizing: inherit; }
+html { height: 100%; scroll-padding-top: env(safe-area-inset-top, 0px); }
+body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); color: var(--ink);
+  font-family: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", Arial, sans-serif; font-size: 18px; line-height: 1.3; }
+#app { position: relative; height: 100%; display: flex; flex-direction: column; }
+#view { position: relative; flex: 1; min-height: 0; }
+canvas { display: block; width: 100%; height: 100%; }
+
+#console { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(230px, 1.6fr) minmax(220px, 1.6fr) minmax(150px, 1fr);
+  gap: 14px; padding: 12px 16px; background: var(--panel); border-top: 3px solid var(--panel-edge); }
+.cond { display: flex; flex-direction: column; justify-content: center; }
+.cond b { font-size: 44px; font-weight: 700; line-height: 0.95; color: var(--brass); }
+.cond span { color: var(--muted); font-size: 16px; }
+.keysrow { display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+.btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+button { font: inherit; font-size: 17px; font-weight: 600; color: var(--ink); background: rgba(255,255,255,0.08);
+  border: 1px solid var(--panel-edge); border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+button:hover { background: rgba(255,255,255,0.14); }
+button:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
+button.primary { background: var(--brass); color: #231a06; border-color: var(--brass); }
+.btns button { height: 40px; }
+.btns button.r { border-bottom: 4px solid var(--sig-red); }
+.btns button.b { border-bottom: 4px solid var(--sig-blue); }
+.btns button.y { border-bottom: 4px solid var(--sig-amber); }
+.score { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; align-items: center; }
+.score div b { display: block; font-size: 34px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.score div span { color: var(--muted); font-size: 16px; }
+.score .ok b { color: var(--sig-green); }
+.score .bad b { color: var(--sig-red); }
+.mode { display: flex; flex-direction: column; justify-content: center; align-items: flex-end; text-align: right; }
+.mode-name { font-size: 26px; font-weight: 700; }
+.mode-name.drive { color: var(--sig-green); }
+.mode-name.watch { color: var(--sig-amber); }
+.mode small { color: var(--muted); font-size: 16px; font-variant-numeric: tabular-nums; }
+
+#toast { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); background: var(--overlay);
+  border-left: 5px solid var(--brass); padding: 8px 16px; font-size: 22px; font-weight: 600; max-width: 90%;
+  opacity: 0; transition: opacity 0.2s; pointer-events: none; z-index: 4; }
+#toast.show { opacity: 1; }
+#toast.bad { border-left-color: var(--sig-red); }
+#toast.good { border-left-color: var(--sig-green); }
+
+.overlay { position: absolute; inset: 0; background: var(--overlay); display: none; overflow-y: auto; padding: 32px 20px; z-index: 5; }
+.overlay.show { display: block; }
+.sheet { max-width: 760px; margin: 0 auto; }
+.sheet h1 { font-size: 56px; line-height: 1; margin: 0 0 10px; font-weight: 700; color: var(--brass); }
+.sheet h2 { font-size: 28px; margin: 24px 0 8px; font-weight: 600; }
+.sheet p { max-width: 64ch; margin: 0 0 10px; }
+.keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 8px 0 18px; }
+.keys kbd { font: inherit; font-weight: 700; background: rgba(255,255,255,0.1); border: 1px solid var(--panel-edge); border-radius: 4px; padding: 1px 8px; justify-self: start; }
+.rules { display: grid; grid-template-columns: 90px 1fr; gap: 8px 12px; align-items: baseline; margin-bottom: 18px; }
+label.opt { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; max-width: 64ch; cursor: pointer; }
+label.opt input { width: 20px; height: 20px; margin-top: 3px; accent-color: var(--brass); }
+select { font: inherit; font-size: 17px; background: rgba(255,255,255,0.08); color: var(--ink); border: 1px solid var(--panel-edge); border-radius: 4px; padding: 3px 6px; }
+select option { color: #1d1d1b; }
+.start-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+.start-row button { font-size: 22px; padding: 10px 20px; }
+.table-wrap { overflow-x: auto; margin: 10px 0; }
+table { border-collapse: collapse; font-size: 16px; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--panel-edge); white-space: nowrap; }
+th { color: var(--muted); font-weight: 500; }
+textarea { width: 100%; height: 160px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; background: rgba(0,0,0,0.25); color: var(--ink); border: 1px solid var(--panel-edge); padding: 8px; }
+.qrow { margin: 14px 0; }
+.qrow .q { font-size: 20px; margin-bottom: 6px; }
+.qrow .scale { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.qrow .scale button { width: 46px; height: 46px; font-size: 20px; padding: 0; }
+.qrow .scale button.sel { background: var(--brass); color: #1d1d1b; }
+.qrow .ends { display: flex; justify-content: space-between; max-width: 370px; font-size: 13px; color: var(--muted); }
+.qrow.cur .q { color: var(--brass); }
+.bignext { font-size: 44px; font-weight: 700; margin: 16px 0; }
+.bignext small { display: block; font-size: 22px; font-weight: 500; color: var(--muted); }
+@media (max-width: 760px) {
+  #console { grid-template-columns: 1fr 1fr; }
+  .cond b { font-size: 34px; }
+  .sheet h1 { font-size: 40px; }
+}
+@media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="view">
+    <canvas id="c"></canvas>
+    <div id="toast"></div>
+
+    <div class="overlay show" id="startOverlay">
+      <div class="sheet">
+        <h1>Junction Dispatcher v3.1</h1>
+        <p>A train arrives at the junction every few seconds. Send it down the left, center or right track with one key press before it reaches the points. Every level uses the same screen, the same pace and one press per train, so differences in the EEG come from thinking, not from moving.</p>
+        <p><b>Version 3</b> keeps three of version 2.5.6's four modes as easy, medium and hard, plus autopilot. Autopilot: easy's trains route themselves (no keys). Easy: passenger trains only, follow the arrow. Medium: 6 cargo in every 15 trains (40%), cargo to its own color, passenger trains follow the arrow, never more than two of a kind in a row. Hard: version 2.5.6's Mode 4, 8 cargo in every 16 trains (50%), never more than two of a kind in a row, and cargo goes one track to the right of the previous cargo's color. The first cargo of a hard block has nothing before it: any track counts, and it isn't scored.</p>
+        <p><b>Version 3.1</b> is version 3 with gray passenger trains on autopilot, easy and medium: there a passenger train has no color, so only the arrow matters, and its arrow can point to any of the three tracks (balanced within a block). Hard is unchanged: its passenger trains keep their red, blue or yellow color.</p>
+
+        <h2>Controls</h2>
+        <div class="keys">
+          <kbd>← / A</kbd><span>Send the train to the left track (red)</span>
+          <kbd>↓ / ↑ / S</kbd><span>Send it to the center track (blue)</span>
+          <kbd>→ / D</kbd><span>Send it to the right track (yellow)</span>
+          <kbd>M / 0</kbd><span>Autopilot (hands off: the trains route themselves)</span>
+          <kbd>1</kbd><span>Dispatch, easy rule</span>
+          <kbd>2</kbd><span>Dispatch, medium rule</span>
+          <kbd>3</kbd><span>Dispatch, hard rule</span>
+          <kbd>L</kbd><span>Open the performance log and download the CSV</span>
+          <kbd>P</kbd><span>Pause</span>
+          <kbd>N</kbd><span>Sound on or off</span>
+        </div>
+        <p>1, 2 and 3 always mean "dispatch at this rule" and M always means "autopilot", whatever the game was doing before, so the session runner's spoken cues still apply; they also end a P pause. Pressing the key of the rule already running restarts it as a fresh block (new train and color decks, nothing remembered), for example when the runner repeats a block.</p>
+
+        <h2>The rules</h2>
+        <p>Every train is either cargo or passenger, and the signal board shows an arrow. Cargo trains are red, blue or yellow. Passenger trains are gray on autopilot, easy and medium, and red, blue or yellow on hard. The arrow never points to a colored train's own color track.</p>
+        <div class="rules">
+          <b>Autopilot</b><span>Hands off. The same trains as easy (passenger trains only) route themselves along the arrow; just watch the board and the trains. Don't press anything.</span>
+          <b>Easy</b><span>Passenger trains only. Follow the arrow.</span>
+          <b>Medium</b><span>Cargo goes to its own color. Passenger trains follow the arrow. 6 of every 15 trains are cargo (40%), and never more than two of a kind come in a row.</span>
+          <b>Hard</b><span>Passenger trains follow the arrow. Cargo goes one track to the right of the previous cargo train's color (previous red → center, previous blue → right, previous yellow → left: the right track wraps round to the left); passenger trains in between don't count, so keep the last cargo color in mind. 8 of every 16 trains are cargo (half), and never more than two of a kind come in a row. A cargo train's own color is never the answer. The first cargo of a hard block has nothing before it: send it anywhere, it just sets the color to remember.</span>
+        </div>
+        <p>A train you don't route in time stops at the points and counts as a miss. Aim for at least 80% correct on hard; if you're well below that, raise the time per train so the level stays challenging but not overloaded.</p>
+        <p>Practice and the behaviour pilot show whether each train was right or wrong, so the rules can be learned. During a session (Start on autopilot, Free dispatching) the board only confirms that a train was routed, to keep frustration out of the EEG; the score is still logged and shown on the L screen.</p>
+
+        <h2>Settings</h2>
+        <label class="opt">Time per train&nbsp;
+          <select id="optPace"><option value="3">3.0 s</option><option value="3.5" selected>3.5 s</option><option value="4">4.0 s</option><option value="5">5.0 s</option><option value="6">6.0 s</option></select></label>
+        <label class="opt">Starting rule&nbsp;
+          <select id="optLevel"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></label>
+
+        <h2>Practice (new testers only)</h2>
+        <p>For a tester's first session only; returning testers skip it. One minute of each rule, easy, medium then hard, before the headset goes on, so their first EEG blocks aren't spent learning the rules. The game sets each rule itself; press Space when it shows the next one. It stops when practice is done.</p>
+
+        <h2>Behaviour pilot</h2>
+        <p>A separate check, not part of an EEG session. Runs a full pilot by itself: a 1-minute practice of each rule, then three rounds of autopilot, easy, medium and hard in mixed order. After each test block it asks four 1–7 questions; answer with the number keys. When it finishes, press <b>L</b> and download the CSV.</p>
+        <label class="opt">Block length&nbsp;
+          <select id="optBlock"><option value="210">3.5 minutes</option><option value="120">2 minutes</option><option value="60">1 minute</option></select></label>
+
+        <div class="start-row">
+          <button class="primary" id="startPractice">Practice: new testers (3 min)</button>
+          <button id="startPilot">Run behaviour pilot</button>
+          <button id="startDrive">Free dispatching</button>
+          <button id="startWatch">Start on autopilot</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="overlay" id="focusOverlay" style="cursor:pointer">
+      <div class="sheet">
+        <h1>Paused: keyboard lost</h1>
+        <p>The game stopped receiving your key presses (you probably clicked outside it). The train that was on its way was discarded and isn't scored.</p>
+        <div class="bignext">Click here to continue</div>
+      </div>
+    </div>
+
+    <div class="overlay" id="rateOverlay">
+      <div class="sheet">
+        <h1 id="rateTitle">Block done</h1>
+        <div id="rateQs"></div>
+        <div id="rateNext"></div>
+      </div>
+    </div>
+
+    <div class="overlay" id="logOverlay">
+      <div class="sheet">
+        <h1>Performance log</h1>
+        <p>One row per segment. On hands-off autopilot, inputs should be zero.</p>
+        <div class="table-wrap"><table id="segTable"></table></div>
+        <h2>Export</h2>
+        <p>Three CSV sections: segment summary, one row per train, then every event. Type the session ID and download it. At the end of an EEG session the session runner finds the file and moves it into the <code>recordings</code> folder for you.</p>
+        <label class="opt">Session ID&nbsp;<input id="sessId" type="text" placeholder="P02_S01" autocomplete="off" spellcheck="false" style="width:auto;height:auto;font:inherit;padding:2px 8px"></label>
+        <textarea id="csvOut" readonly></textarea>
+        <div class="start-row">
+          <button class="primary" id="saveCsv">Download &lt;ID&gt;_game.csv</button>
+          <button id="copyCsv">Copy CSV</button>
+          <button id="closeLog">Back to the junction</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="console">
+    <div class="cond"><b id="condName">Easy</b><span id="condRule">Own color</span></div>
+    <div class="keysrow">
+      <div class="btns">
+        <button class="r" id="b0" aria-label="Left track">◀ Left</button>
+        <button class="b" id="b1" aria-label="Center track">▼ Center</button>
+        <button class="y" id="b2" aria-label="Right track">Right ▶</button>
+      </div>
+    </div>
+    <div class="score">
+      <div class="ok"><b id="sOk">0</b><span id="sOkLabel">correct</span></div>
+      <div class="bad" id="sBadBox"><b id="sBad">0</b><span>wrong or missed</span></div>
+      <div id="sAccBox"><b id="sAcc">–</b><span>accuracy</span></div>
+    </div>
+    <div class="mode">
+      <div class="mode-name drive" id="modeName">Dispatching</div>
+      <small id="clock">00:00 in segment</small>
+      <small id="total">00:00 total</small>
+      <button id="bMode" style="margin-top:6px">Switch mode (M)</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const cvs = $('c'), ctx = cvs.getContext('2d');
+  let W = 0, H = 0, DPR = 1;
+  function resize() {
+    DPR = window.devicePixelRatio || 1; const r = cvs.getBoundingClientRect();
+    W = r.width; H = r.height; cvs.width = Math.round(W * DPR); cvs.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+
+  const TRACK = ['left', 'center', 'right'];
+  const COLOR = ['red', 'blue', 'yellow', 'gray'];
+  const HEX = ['#e5483b', '#4f8fe0', '#f2c230', '#b4b8b0'];
+  // v3.1: passenger trains are gray (no color, only the arrow counts) on autopilot, easy and medium; hard keeps colored passengers
+  const GRAY = 3;
+  let GRAY_PASSENGER = { watch: true, easy: true, medium: true };   // the web session sets {} for v3
+  let GAME_VERSION = 'v3.1';
+  const COND = { watch: 'Autopilot', easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+  const MAX_RUN = 2;                   // modes 3 and 4: 50% cargo, never more than two of a kind in a row
+  // v2.5.1 mode 2: trains dealt from a shuffled deck of 15 with exactly 5 cargo (v2.5 drew each at 34% and got 21%);
+  // no run limit, which would push cargo towards 45%
+  const deckOf = (cargo, passenger) => Array(cargo).fill('cargo').concat(Array(passenger).fill('passenger'));
+  // v3 train-kind decks: medium = v2.5.6 Mode 2, 6 cargo in 15 (40%); hard = v2.5.6 Mode 4, 8 cargo in 16 (50%)
+  const KIND_DECK = { medium: deckOf(6, 9), hard: deckOf(8, 8) };
+  // a dealt deck (cards are popped from the end) must keep runs to MAX_RUN, also where it joins the current run
+  const deckOk = (cards, run) => { let k = run ? run.kind : null, n = run ? run.n : 0;
+    for (let i = cards.length - 1; i >= 0; i--) { n = cards[i] === k ? n + 1 : 1; k = cards[i]; if (n > MAX_RUN) return false; } return true; };
+  const shuffled = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const AUTO_RT = [1.0, 1.6];          // v2 autopilot routes each train this many seconds after it appears (like a person)
+  const RESPOND_GAP = 0.3;            // v2: the train waits at the points until 0.3 s before the next one (v1: 0.5 s)
+  // v2: right/wrong feedback only while learning (practice, behaviour pilot); neutral in sessions
+  const neutralFb = () => !pilot.on;
+  const RULE = {
+    watch: 'Hands off: passenger trains follow the arrow by themselves',
+    easy: 'Follow the arrow',
+    medium: 'Cargo: own color. Passenger: follow the arrow',
+    hard: 'Cargo: one track right of previous cargo’s color (right → left). Passenger: follow the arrow',
+  };
+
+  const st = { running: false, paused: false, focusPaused: false, mode: 'drive', level: 'easy', t: 0, pace: 3.5,
+    handsOff: false, sound: true, nextOnset: 0, prevColor: null, run: null, deck: null, arrows: null, cdeck: null, mem: { cargo: null, passenger: null }, memWarm: true, trialN: 0, segStartT: 0 };
+  let trial = null, leaving = null;               // current train, and the one exiting down a branch
+  const log = [], segs = [], trials = [];
+  const pilot = { on: false, kind: '', queue: [], idx: -1, role: '', block: '', end: 0, dur: 210, answers: [], state: '' };
+  let seg = null;
+  const cond = () => st.mode === 'watch' ? 'watch' : st.level;
+  const condName = c => c === 'watch' ? 'autopilot' : c;
+
+  function newSeg() {
+    if (seg) { seg.endT = st.t; seg.endIso = new Date().toISOString(); segs.push(seg); }
+    seg = { mode: st.mode, level: st.level, cond: cond(), startT: st.t, startIso: new Date().toISOString(), endT: null, endIso: '',
+      trains: 0, correct: 0, wrong: 0, misses: 0, rts: [], extra: 0, inputs: 0, role: pilot.on ? pilot.role : '',
+      block: pilot.on ? pilot.block : '', ratings: null, pace: st.pace };
+    st.segStartT = st.t;
+  }
+  function addLog(type, detail) {
+    log.push({ iso: new Date().toISOString(), t: st.t.toFixed(3), mode: st.mode, level: st.level, type, detail });
+  }
+
+  // ---------------------------------------------------------------- audio (onset tick only, same in every condition)
+  let ac = null;
+  function tone(freq, dur, vol = 0.05) {
+    if (!ac || !st.sound) return;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'triangle'; o.frequency.value = freq; g.gain.setValueAtTime(vol, ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + dur);
+    o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + dur);
+  }
+  let toastT = 0;
+  function toast(msg, kind) {
+    const el = $('toast'); el.textContent = msg; el.className = 'show' + (kind ? ' ' + kind : '');
+    clearTimeout(toastT); toastT = setTimeout(() => el.className = '', 2600);
+  }
+
+  // ---------------------------------------------------------------- trials
+  function spawn() {
+    const c = cond();
+    let color = Math.floor(Math.random() * 3);
+    let kind;
+    const run0 = st.run, deck0 = st.deck && { cond: st.deck.cond, cards: st.deck.cards.slice() }, arrows0 = st.arrows && { cond: st.arrows.cond, n: st.arrows.n.slice() },
+      cdeck0 = st.cdeck && { cond: st.cdeck.cond, cards: st.cdeck.cards.slice() };
+    if (st.cdeck && st.cdeck.cond !== c) st.cdeck = null;                    // each block starts a new color deck
+    if (st.deck && st.deck.cond !== c) st.deck = null;                      // each block starts a new kind deck
+    if (c === 'easy' || c === 'watch') kind = 'passenger';                  // easy and autopilot: passenger trains only
+    else {
+      // medium and hard: kinds dealt from the rule's deck, reshuffled until no kind comes more than MAX_RUN times in a row
+      const run = st.run && st.run.cond === c ? st.run : null;               // the sequence starts fresh after other rules
+      if (!st.deck || !st.deck.cards.length) { let cards; do cards = shuffled(KIND_DECK[c]); while (!deckOk(cards, run)); st.deck = { cond: c, cards }; }
+      kind = st.deck.cards.pop();
+      st.run = { cond: c, kind, n: run && run.kind === kind ? run.n + 1 : 1 };
+    }
+    if (kind === 'passenger' && GRAY_PASSENGER[c]) color = GRAY;
+    // medium: cargo colors dealt from a shuffled red/blue/yellow set, refilled when empty,
+    // so within a block no color is more than one ahead (the answer is the train's own color, so this gives nothing away)
+    if (kind === 'cargo' && c === 'medium') {
+      if (!st.cdeck || !st.cdeck.cards.length) st.cdeck = { cond: c, cards: shuffled([0, 1, 2]) };
+      color = st.cdeck.cards.pop();
+    }
+    // hard: cargo goes one track right of the previous cargo's color track, wrapping right to left
+    // (one color held and shifted); passenger trains follow the arrow
+    let ref = st.prevColor;
+    const mem0 = { ...st.mem }, memWarm0 = st.memWarm;
+    if (c === 'hard') {
+      if (st.memWarm) { st.mem = { cargo: null, passenger: null }; st.memWarm = false; }   // each hard block starts with nothing remembered
+      ref = st.mem.cargo;   // only cargo trains use and update the remembered color
+      // no shortcut: a cargo train's own color is never the answer, so the medium rule never gives it
+      const ans = ref === null ? null : (ref + 1) % 3;
+      if (kind === 'cargo' && ans !== null && color === ans) color = [0, 1, 2].filter(k => k !== ans)[Math.floor(Math.random() * 2)];
+    }
+    const others = [0, 1, 2].filter(k => k !== color);   // all three tracks for a gray train
+    let signal = others[Math.floor(Math.random() * others.length)];
+    // v2.5.3: passenger arrows balanced within a block: take the less-used of the allowed directions
+    // (random on a tie); cargo arrows stay random, so the arrow still matches a hard cargo answer about half the time
+    if (!st.arrows || st.arrows.cond !== c) st.arrows = { cond: c, n: [0, 0, 0] };
+    if (kind === 'passenger') {
+      const least = Math.min(...others.map(k => st.arrows.n[k])), cand = others.filter(k => st.arrows.n[k] === least);
+      signal = cand[Math.floor(Math.random() * cand.length)];
+      st.arrows.n[signal]++;
+    }
+    let correct, warm = false;
+    if (c === 'watch' || c === 'easy') correct = signal;   // autopilot shows easy's trains, routed by the arrow
+    else if (c === 'medium') correct = kind === 'cargo' ? color : signal;
+    else if (kind === 'passenger') correct = signal;
+    else {
+      if (ref === null) { warm = true; correct = color; }   // first cargo of the block: any track counts (see route); logged as its own color
+      else correct = (ref + 1) % 3;   // one track right of the previous cargo's color, right wraps to left
+      st.mem.cargo = color;
+    }
+    trial = { n: ++st.trialN, cond: c, mode: st.mode, color, kind, signal, prev: st.prevColor, ref, run0, deck0, arrows0, cdeck0, mem0, memWarm0, correct, warm,
+      onsetT: st.t, onsetIso: new Date().toISOString(), onsetPerf: performance.now(), deadline: st.t + st.pace - RESPOND_GAP, autoT: c === 'watch' ? st.t + AUTO_RT[0] + Math.random() * (AUTO_RT[1] - AUTO_RT[0]) : null, resp: null, rt: null, outcome: '', fbT: 0 };
+    st.prevColor = color;
+    st.nextOnset = st.t + st.pace;
+    tone(660, 0.07);
+    notify('onset', trial);
+  }
+  function finish(outcome, resp, rt) {
+    const tr = trial; tr.outcome = outcome; tr.resp = resp; tr.rt = rt; tr.fbT = st.t;
+    seg.trains++;
+    if (outcome === 'correct') { seg.correct++; seg.rts.push(rt); }
+    else if (outcome === 'wrong') seg.wrong++;
+    else if (outcome === 'miss') seg.misses++;
+    trials.push({ iso: tr.onsetIso, t: tr.onsetT.toFixed(3), seg: segs.length + 1, mode: tr.mode, cond: condName(tr.cond),
+      n: tr.n, color: COLOR[tr.color], kind: tr.kind, signal: TRACK[tr.signal], prev: tr.ref === null ? '' : COLOR[tr.ref],
+      correct: TRACK[tr.correct], resp: resp === null ? '' : TRACK[resp], rt: rt === null ? '' : rt.toFixed(3), outcome, warm: tr.warm ? 1 : 0 });
+    addLog('trial', tr.n + ' ' + outcome + (rt !== null ? ' rt ' + rt.toFixed(3) : ''));
+    notify('outcome', tr, { resp: resp === null ? '' : TRACK[resp], rt: rt === null ? '' : rt.toFixed(3), outcome });
+  }
+  function abortTrial(why) {
+    if (trial && !trial.outcome) { addLog('trial', trial.n + ' aborted (' + why + ')'); st.prevColor = trial.prev; st.run = trial.run0; st.deck = trial.deck0; st.arrows = trial.arrows0; st.cdeck = trial.cdeck0;
+      st.mem = trial.mem0; if (trial.memWarm0) st.memWarm = true; }
+    trial = null; leaving = null; st.nextOnset = st.t + 0.8;
+  }
+  function route(k, ev) {
+    if (!st.running || st.paused) return;
+    if (st.mode === 'watch' && st.handsOff) { seg.inputs++; addLog('input', 'control touched on autopilot'); return; }
+    if (!trial || trial.outcome) { seg.extra++; addLog('extra', TRACK[k] + ' with no train waiting'); return; }
+    const now = ev && ev.timeStamp ? ev.timeStamp : performance.now();
+    const rt = Math.max(0, (now - trial.onsetPerf) / 1000);
+    finish(k === trial.correct || trial.warm ? 'correct' : 'wrong', k, rt);   // v3: the first hard cargo accepts any track
+    tone(440, 0.04, 0.03);        // the same soft tick for every press, right or wrong
+  }
+
+  function update(dt) {
+    st.t += dt;
+    if (pilot.on && pilot.state === 'run' && st.t >= pilot.end) { abortTrial('block end'); pilotEndBlock(); return; }
+    if (trial && !trial.outcome && st.t >= trial.deadline) {
+      finish('miss', null, null);
+    }
+    if (trial && !trial.outcome && trial.autoT !== null && st.t >= trial.autoT) finish('auto', trial.correct, null);
+    if (trial && st.t >= trial.deadline) {        // train has reached the points: send it on
+      leaving = { tr: trial, start: st.t }; trial = null;
+    }
+    if (leaving && st.t - leaving.start > 0.6) leaving = null;
+    if (!trial && st.t >= st.nextOnset) spawn();
+  }
+
+  // ---------------------------------------------------------------- modes and levels
+  function setMode(mode, quiet) {
+    if (st.mode === mode && !quiet) return;
+    abortTrial('mode change'); st.mode = mode;
+    if (mode === 'drive') st.memWarm = true;
+    newSeg(); addLog('mode', mode === 'drive' ? 'dispatching' : 'autopilot');
+    if (!quiet) toast(mode === 'drive' ? 'Dispatching: ' + COND[st.level] : 'Autopilot', mode === 'drive' ? 'good' : '');
+  }
+  // 1/2/3 always mean "dispatch at this rule", M always means "autopilot", whatever the current
+  // state, so the session runner's spoken cues can't leave the game in the wrong condition (as in Cab).
+  // Choosing a condition starts a block, so it also ends a P pause (otherwise the block would run frozen).
+  function unpauseForBlock() {
+    if (st.paused && !st.focusPaused && !st.logPaused) { st.paused = false; addLog('pause', 'off'); }
+  }
+  function setDrive(level) {
+    if (!st.running) return;
+    unpauseForBlock();
+    const toDrive = st.mode !== 'drive', newLevel = level !== st.level;
+    if (!toDrive && !newLevel) {
+      // the mode already running: restart it as a fresh block (e.g. the runner repeats a block), so its
+      // train-kind deck, color deck, arrow balance and hard's memory start over as at any block start
+      abortTrial('restart');
+      st.deck = null; st.cdeck = null; st.arrows = null; st.run = null; st.memWarm = true;
+      newSeg(); addLog('restart', level);
+      toast('Restarted: ' + COND[level], level === 'easy' ? 'good' : 'bad');
+      return;
+    }
+    abortTrial(toDrive ? 'mode change' : 'level change');   // logged under the condition it belonged to
+    if (newLevel) st.level = level;
+    if (toDrive) setMode('drive', true);
+    else { st.memWarm = true; newSeg(); }
+    if (newLevel) addLog('level', level);
+    toast((toDrive ? 'Dispatching. ' : '') + 'Rule: ' + COND[level], level === 'easy' ? 'good' : 'bad');
+  }
+  function setWatch() {
+    if (!st.running) return;
+    unpauseForBlock();
+    if (st.mode !== 'watch') setMode('watch');
+  }
+
+  // ---------------------------------------------------------------- behaviour pilot
+  const QS = [
+    ['How mentally demanding was it?', 'very low', 'very high'],
+    ['How hard did you have to try?', 'very little', 'very hard'],
+    ['How well did you do?', 'very badly', 'very well'],
+    ['How frustrated were you?', 'not at all', 'very'],
+  ];
+  function buildQueue() {
+    const q = ['easy', 'medium', 'hard'].map(l => ({ c: l, role: 'practice' }));
+    let lastC = 'hard';
+    for (let r = 0; r < 3; r++) {
+      let o = ['watch', 'easy', 'medium', 'hard'];
+      for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
+      if (o[0] === lastC) o.push(o.shift());
+      o.forEach(c => q.push({ c, role: 'test' })); lastC = o[3];
+    }
+    let n = 0; q.forEach(b => b.block = b.role === 'test' ? ++n : 'p');
+    return q;
+  }
+  function pilotBegin(i) {
+    pilot.idx = i; const b = pilot.queue[i];
+    pilot.role = b.role; pilot.block = b.block;
+    abortTrial('block start');
+    if (b.c === 'watch') st.mode = 'watch'; else { st.mode = 'drive'; st.level = b.c; }
+    st.memWarm = true;
+    newSeg(); addLog('pilot', b.role + ' block ' + b.block + ' ' + condName(b.c));
+    pilot.end = st.t + (b.role === 'practice' ? Math.min(60, pilot.dur) : pilot.dur); pilot.state = 'run';
+    st.nextOnset = st.t + 1.2;
+    $('rateOverlay').classList.remove('show'); st.paused = false;
+    toast((b.role === 'practice' ? 'Practice: ' : 'Block ' + b.block + ' of 12: ') + COND[b.c] + ' — ' + RULE[b.c], b.c === 'hard' ? 'bad' : 'good');
+  }
+  function showNext() {
+    const nxt = pilot.queue[pilot.idx + 1];
+    if (!nxt) {
+      pilot.on = false; newSeg(); pilot.state = 'done'; $('rateQs').innerHTML = '';
+      if (pilot.kind === 'practice') {
+        addLog('practice', 'complete');
+        $('rateTitle').textContent = 'Practice complete';
+        $('rateNext').innerHTML = '<p>Next: fit the headset. Before the EEG session starts, reload the game so the session log starts clean.</p>' +
+          '<div class="start-row"><button class="primary" id="reloadGame">Back to the start screen</button></div>';
+        $('reloadGame').onclick = () => location.reload();
+        return;
+      }
+      addLog('pilot', 'complete');
+      $('rateTitle').textContent = 'Pilot complete';
+      $('rateNext').innerHTML = '<p>Thank you. Press <b>L</b> to open the log, then download the CSV.</p>';
+      return;
+    }
+    pilot.state = 'next';
+    $('rateNext').innerHTML = '<p>Next block' + (nxt.role === 'practice' ? ' (practice)' : '') + ':</p><div class="bignext">' + COND[nxt.c] +
+      '<small>' + RULE[nxt.c] + '</small></div><p>Press <b>Space</b> when ready.</p>';
+  }
+  function renderQs() {
+    const cur = QS.findIndex((_, k) => !pilot.answers[k]);
+    $('rateQs').innerHTML = QS.map((q, i) => '<div class="qrow' + (i === cur ? ' cur' : '') + '"><div class="q">' + (i + 1) + '. ' + q[0] +
+      '</div><div class="scale">' + [1, 2, 3, 4, 5, 6, 7].map(v => '<button data-q="' + i + '" data-v="' + v + '"' +
+      (pilot.answers[i] === v ? ' class="sel"' : '') + '>' + v + '</button>').join('') + '</div><div class="ends"><span>' + q[1] + '</span><span>' + q[2] + '</span></div></div>').join('');
+    $('rateQs').querySelectorAll('button').forEach(b => b.onclick = () => answer(+b.dataset.q, +b.dataset.v));
+  }
+  function answer(qi, v) {
+    if (pilot.state !== 'rate') return;
+    pilot.answers[qi] = v; renderQs();
+    if (QS.every((_, i) => pilot.answers[i])) {
+      const [demand, effort, perf, frus] = pilot.answers;
+      seg.ratings = { demand, effort, perf, frus };
+      addLog('rating', 'demand ' + demand + ' effort ' + effort + ' performance ' + perf + ' frustration ' + frus);
+      showNext();
+    }
+  }
+  function pilotEndBlock() {
+    st.paused = true; pilot.answers = [];
+    const b = pilot.queue[pilot.idx];
+    $('rateOverlay').classList.add('show'); $('rateNext').innerHTML = '';
+    if (b.role === 'practice') {
+      $('rateTitle').textContent = 'Practice ' + COND[b.c] + ' done (' + seg.correct + '/' + seg.trains + ' correct)';
+      $('rateQs').innerHTML = ''; showNext();
+    } else {
+      $('rateTitle').textContent = 'Block ' + b.block + ' of 12 done';
+      pilot.state = 'rate'; renderQs();
+    }
+  }
+
+  // ---------------------------------------------------------------- drawing
+  function geom() {
+    const cx = W / 2, top = H * 0.36, jy = H * 0.60, sy = H * 0.93, spread = Math.min(W * 0.30, 340);
+    return { cx, top, jy, sy, spread };
+  }
+  function bez(g, k, u) {               // point and angle on branch k at u in [0,1]
+    const x0 = g.cx, y0 = g.jy, x1 = g.cx, y1 = g.jy + (g.sy - g.jy) * 0.55, x2 = g.cx + (k - 1) * g.spread, y2 = g.sy;
+    const a = (1 - u) * (1 - u), b = 2 * (1 - u) * u, c = u * u;
+    const x = a * x0 + b * x1 + c * x2, y = a * y0 + b * y1 + c * y2;
+    const dx = 2 * (1 - u) * (x1 - x0) + 2 * u * (x2 - x1), dy = 2 * (1 - u) * (y1 - y0) + 2 * u * (y2 - y1);
+    return { x, y, ang: Math.atan2(dy, dx) - Math.PI / 2 };
+  }
+  function rails(pts, w) {
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 6;
+    for (let i = 0; i < pts.length; i += 3) {
+      const p = pts[i]; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.ang);
+      ctx.beginPath(); ctx.moveTo(-w * 0.9, 0); ctx.lineTo(w * 0.9, 0); ctx.stroke(); ctx.restore();
+    }
+    ctx.strokeStyle = '#9aa29c'; ctx.lineWidth = 2.2;
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      pts.forEach((p, i) => { const ox = Math.cos(p.ang) * w * 0.55 * s, oy = Math.sin(p.ang) * w * 0.55 * s;
+        i ? ctx.lineTo(p.x + ox, p.y + oy) : ctx.moveTo(p.x + ox, p.y + oy); });
+      ctx.stroke();
+    }
+  }
+  function rrect(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
+  function drawTrain(x, y, ang, tr, s, alpha) {
+    ctx.save(); ctx.globalAlpha = alpha; ctx.translate(x, y); ctx.rotate(ang);
+    const w = 30 * s, h = 64 * s;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; rrect(-w / 2 + 3, -h / 2 + 4, w, h, 6 * s); ctx.fill();
+    ctx.fillStyle = HEX[tr.color];
+    if (tr.kind === 'passenger') {
+      rrect(-w / 2, -h / 2, w, h, 12 * s); ctx.fill();
+      ctx.fillStyle = 'rgba(20,26,28,0.75)';
+      for (let i = 0; i < 4; i++) { rrect(-w / 2 + 5 * s, -h / 2 + 10 * s + i * 12 * s, w - 10 * s, 7 * s, 2 * s); ctx.fill(); }
+    } else {
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+      ctx.strokeStyle = 'rgba(20,26,28,0.7)'; ctx.lineWidth = 2.5 * s;
+      ctx.strokeRect(-w / 2 + 3 * s, -h / 2 + 3 * s, w - 6 * s, h - 6 * s);
+      ctx.beginPath(); ctx.moveTo(-w / 2 + 3 * s, -h / 2 + 3 * s); ctx.lineTo(w / 2 - 3 * s, h / 2 - 3 * s);
+      ctx.moveTo(w / 2 - 3 * s, -h / 2 + 3 * s); ctx.lineTo(-w / 2 + 3 * s, h / 2 - 3 * s); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function arrow(cx, cy, dir, size, col) {
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(dir === 0 ? -Math.PI / 2 : dir === 2 ? Math.PI / 2 : 0);
+    ctx.fillStyle = col; ctx.beginPath();
+    ctx.moveTo(0, -size); ctx.lineTo(size * 0.8, -size * 0.1); ctx.lineTo(size * 0.3, -size * 0.1); ctx.lineTo(size * 0.3, size);
+    ctx.lineTo(-size * 0.3, size); ctx.lineTo(-size * 0.3, -size * 0.1); ctx.lineTo(-size * 0.8, -size * 0.1); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  function render() {
+    const css = getComputedStyle(document.documentElement);
+    ctx.fillStyle = css.getPropertyValue('--bg').trim() || '#3a4346'; ctx.fillRect(0, 0, W, H);
+    const g = geom(); const s = Math.max(0.7, Math.min(1.3, H / 640));
+    // incoming line
+    const inc = []; for (let y = g.top; y <= g.jy; y += 6) inc.push({ x: g.cx, y, ang: 0 });
+    rails(inc, 30 * s);
+    for (let k = 0; k < 3; k++) { const pts = []; for (let u = 0; u <= 1.0001; u += 0.03) pts.push(bez(g, k, u)); rails(pts, 30 * s); }
+    // stations
+    const lit = -1;   // no peripheral highlight: the cue stays on the central board
+    // feedback belongs to the train on the board; once the next train has arrived, the last one's flash stops
+    const fb = trial ? (trial.outcome ? trial : null) : (leaving ? leaving.tr : null);
+    for (let k = 0; k < 3; k++) {
+      const x = g.cx + (k - 1) * g.spread, y = g.sy, bw = 92 * s, bh = 30 * s;
+      ctx.fillStyle = HEX[k]; ctx.globalAlpha = k === lit ? 1 : 0.55; rrect(x - bw / 2, y - bh / 2, bw, bh, 5); ctx.fill(); ctx.globalAlpha = 1;
+      if (k === lit) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; rrect(x - bw / 2 - 5, y - bh / 2 - 5, bw + 10, bh + 10, 8); ctx.stroke(); }
+      ctx.fillStyle = '#1d1d1b'; ctx.font = `700 ${18 * s}px "Barlow Condensed", Arial, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(['◀ Red', '▼ Blue', 'Yellow ▶'][k], x, y + 1);
+    }
+    // signal board (fixed, centered: the eyes stay here)
+    const bw = Math.min(W * 0.5, 360 * s), bh = 150 * s, bx = g.cx - bw / 2, by = g.top - bh - 14 * s;
+    ctx.fillStyle = '#232a29'; rrect(bx, by, bw, bh, 10); ctx.fill();
+    let edge = '#4a5450';
+    if (fb && fb.outcome && st.t - fb.fbT < 0.6)
+      edge = neutralFb() ? '#d9d4c7' : fb.outcome === 'correct' || fb.outcome === 'auto' ? '#3fd17a' : '#e5483b';
+    ctx.strokeStyle = edge; ctx.lineWidth = edge === '#4a5450' ? 3 : 6; rrect(bx, by, bw, bh, 10); ctx.stroke();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (st.running) {
+      ctx.fillStyle = '#a9b0a8'; ctx.font = `500 ${17 * s}px "Barlow Condensed", Arial, sans-serif`;
+      ctx.fillText(RULE[cond()], g.cx, by + 20 * s);
+    }
+    const tr = trial;
+    if (tr) {
+      const midY = by + bh * 0.58;
+      // left cell: train color and kind
+      const cx0 = bx + bw * 0.08, cw = bw * 0.36, ch = 68 * s;
+      {     // the kind is read at a glance (shape, border, big label); every mode, so all four look the same
+        const pas = tr.kind === 'passenger';
+        ctx.fillStyle = HEX[tr.color]; rrect(cx0, midY - ch / 2, cw, ch, pas ? ch / 2 : 0); ctx.fill();
+        ctx.strokeStyle = pas ? '#ffffff' : '#141a1c'; ctx.lineWidth = pas ? 4 : 7; ctx.stroke();
+        const label = pas ? 'PASSENGER' : 'CARGO';
+        let fs = 34 * s;
+        ctx.font = `800 ${fs}px "Barlow Condensed", Arial, sans-serif`;
+        fs *= Math.min(1, cw * 0.8 / ctx.measureText(label).width);   // shrink to fit the cell (the pill's round ends too)
+        ctx.fillStyle = '#1d1d1b'; ctx.font = `800 ${fs}px "Barlow Condensed", Arial, sans-serif`;
+        ctx.fillText(label, bx + bw * 0.26, midY + 1);
+      }
+      // right cell: signal arrow
+      ctx.fillStyle = '#1a1f1e'; rrect(bx + bw * 0.56, midY - 34 * s, bw * 0.36, 68 * s, 6); ctx.fill();
+      arrow(bx + bw * 0.74, midY, tr.signal, 24 * s, '#ece7da');
+      if (!tr.outcome && tr.cond === 'watch') {     // v2 autopilot: nothing to press
+        ctx.fillStyle = '#ece7da'; ctx.font = `700 ${20 * s}px "Barlow Condensed", Arial, sans-serif`;
+        ctx.fillText('Autopilot', g.cx, by + bh - 10 * s);
+      }
+      if (tr.outcome) {
+        ctx.font = `700 ${20 * s}px "Barlow Condensed", Arial, sans-serif`;
+        if (neutralFb()) {          // same message whatever the outcome
+          ctx.fillStyle = '#d9d4c7'; ctx.fillText(tr.outcome === 'miss' ? 'Train passed' : 'Routed', g.cx, by + bh - 10 * s);
+        } else {
+          ctx.fillStyle = tr.outcome === 'correct' || tr.outcome === 'auto' ? '#3fd17a' : '#e5483b';
+          ctx.fillText(tr.outcome === 'correct' ? 'Correct' : tr.outcome === 'miss' ? 'Too late' : tr.outcome === 'auto' ? 'Routed' : 'Wrong track', g.cx, by + bh - 10 * s);
+        }
+      }
+      // train approaching the points
+      const u = Math.min(1, (st.t - tr.onsetT) / (tr.deadline - tr.onsetT));
+      drawTrain(g.cx, g.top + 20 * s + u * (g.jy - g.top - 20 * s), 0, tr, s, Math.min(1, u * 6));
+    } else if (st.running && !leaving) {
+      ctx.fillStyle = '#6f7872'; ctx.font = `500 ${22 * s}px "Barlow Condensed", Arial, sans-serif`;
+      ctx.fillText('Next train coming', g.cx, by + bh * 0.58);
+    }
+    if (leaving) {
+      const L = leaving.tr, u = Math.min(1, (st.t - leaving.start) / 0.6);
+      if (L.resp !== null) { const p = bez(g, L.resp, u); drawTrain(p.x, p.y, p.ang, L, s, 1 - u * 0.6); }
+      else drawTrain(g.cx, g.jy, 0, L, s, 1 - u);
+    }
+  }
+
+  function fmt(sec) { sec = Math.max(0, Math.floor(sec)); return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0'); }
+  function hud() {
+    const c = cond();
+    $('condName').textContent = COND[c]; $('condRule').textContent = RULE[c];
+    const mn = $('modeName'); mn.textContent = st.mode === 'drive' ? 'Dispatching' : 'Autopilot'; mn.className = 'mode-name ' + st.mode;
+    const nf = neutralFb();       // sessions: show only how many trains went by, not the score
+    $('sOkLabel').textContent = nf ? 'trains' : 'correct';
+    $('sBadBox').style.visibility = $('sAccBox').style.visibility = nf ? 'hidden' : '';
+    $('sOk').textContent = seg ? (nf ? seg.trains : seg.correct) : 0;
+    $('sBad').textContent = seg ? seg.wrong + seg.misses : 0;
+    $('sAcc').textContent = seg && seg.trains ? Math.round(100 * seg.correct / seg.trains) + '%' : '–';
+    $('clock').textContent = (pilot.on && pilot.state === 'run' ? fmt(pilot.end - st.t) + ' left in block' : fmt(st.t - st.segStartT) + ' in segment');
+    $('total').textContent = fmt(st.t) + ' total';
+  }
+
+  // ---------------------------------------------------------------- log view
+  function buildLog() {
+    const all = segs.slice(); if (seg) all.push(Object.assign({}, seg, { endT: st.t, endIso: new Date().toISOString() }));
+    const med = a => { if (!a.length) return null; const b = a.slice().sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+    const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+    const head = ['#', 'Pilot', 'Condition', 'Start', 'Length', 'Trains', 'Correct', 'Wrong', 'Missed', 'Accuracy', 'RT median (s)', 'Ratings D/E/P/F', 'Extra presses', 'Inputs on hands-off'];
+    let html = '<tr>' + head.map(h => '<th>' + h + '</th>').join('') + '</tr>';
+    const rows = [];
+    all.forEach((g, i) => {
+      const m = med(g.rts), mu = mean(g.rts), acc = g.trains ? g.correct / g.trains : null, R = g.ratings;
+      html += '<tr><td>' + (i + 1) + '</td><td>' + (g.role ? g.role + ' ' + g.block : '–') + '</td><td>' + COND[g.cond] + '</td><td>' +
+        new Date(g.startIso).toLocaleTimeString() + '</td><td>' + fmt(g.endT - g.startT) + '</td><td>' + g.trains + '</td><td>' + g.correct +
+        '</td><td>' + g.wrong + '</td><td>' + g.misses + '</td><td>' + (acc === null ? '–' : Math.round(acc * 100) + '%') + '</td><td>' +
+        (m === null ? '–' : m.toFixed(2)) + '</td><td>' + (R ? [R.demand, R.effort, R.perf, R.frus].join('/') : '–') + '</td><td>' + g.extra +
+        '</td><td>' + (g.mode === 'watch' ? g.inputs : '–') + '</td></tr>';
+      rows.push([i + 1, g.role, g.block, g.mode, condName(g.cond), g.level, g.startIso, g.endIso, (g.endT - g.startT).toFixed(1), g.trains, g.correct,
+        g.wrong, g.misses, acc === null ? '' : acc.toFixed(3), m === null ? '' : m.toFixed(3), mu === null ? '' : mu.toFixed(3), g.extra,
+        R ? R.demand : '', R ? R.effort : '', R ? R.perf : '', R ? R.frus : '', g.pace, g.mode === 'watch' ? g.inputs : ''].join(','));
+    });
+    $('segTable').innerHTML = html;
+    $('csvOut').value = ['segment,role,block,mode,condition,level,start_iso,end_iso,duration_s,trains,correct,wrong,misses,accuracy,median_rt_s,mean_rt_s,extra_presses,demand,effort,performance,frustration,pace_s,inputs_on_autopilot']
+      .concat(rows, [''], ['onset_iso,onset_t_s,segment,mode,condition,trial,train_color,train_kind,signal,prev_color,correct_track,response,rt_s,outcome,warmup'],
+        trials.map(r => [r.iso, r.t, r.seg, r.mode, r.cond, r.n, r.color, r.kind, r.signal, r.prev, r.correct, r.resp, r.rt, r.outcome, r.warm].join(',')),
+        [''], ['time_iso,t_s,mode,level,type,detail'],
+        log.map(e => [e.iso, e.t, e.mode, e.level, e.type, '"' + e.detail + '"'].join(','))).join('\n');
+  }
+  // the log pauses the game; logged as a pause so the analysis leaves that time out
+  function openLog() {
+    if (st.running && !st.paused) { abortTrial('log opened'); st.paused = true; st.logPaused = true; addLog('pause', 'on'); }
+    buildLog(); $('logOverlay').classList.add('show');
+  }
+  function closeLog() {
+    $('logOverlay').classList.remove('show');
+    if (pilot.state === 'done') { $('rateOverlay').classList.add('show'); return; }
+    if (st.logPaused) { st.logPaused = false; st.paused = false; addLog('pause', 'off'); }
+  }
+  $('saveCsv').onclick = () => {
+    const id = $('sessId').value.trim().replace(/[^A-Za-z0-9_-]/g, '');   // same characters the runner allows
+    if (!id) { toast('Type the session ID first, e.g. P02_S01.', 'bad'); $('sessId').focus(); return; }
+    addLog('export', id + '_game.csv'); buildLog();
+    const url = URL.createObjectURL(new Blob([$('csvOut').value + '\n'], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = id + '_game.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('Saved ' + id + '_game.csv to Downloads.', 'good');
+  };
+  $('copyCsv').onclick = async () => {
+    const ta = $('csvOut');
+    try { await navigator.clipboard.writeText(ta.value); toast('CSV copied.', 'good'); }
+    catch (e) { ta.focus(); ta.select(); try { document.execCommand('copy'); toast('CSV copied.', 'good'); } catch (e2) { toast('Select the text and copy it with Cmd+C.'); } }
+  };
+  $('closeLog').onclick = closeLog;
+
+  // ---------------------------------------------------------------- input
+  function togglePause() {
+    if (!st.paused) abortTrial('paused');
+    st.paused = !st.paused; toast(st.paused ? 'Paused. Press P to resume.' : 'Resumed.'); addLog('pause', st.paused ? 'on' : 'off');
+  }
+  window.addEventListener('keydown', e => {
+    // a key press means the keyboard is back: resume, then still act on the key (e.g. the rule the voice named)
+    if ($('focusOverlay').classList.contains('show')) {
+      $('focusOverlay').onclick();
+      if (e.key === 'p' || e.key === 'P') { e.preventDefault(); return; }   // P here means "resume", not pause again
+    }
+    if ($('logOverlay').classList.contains('show')) {
+      if (e.target === $('sessId')) { if (e.key === 'Enter') $('saveCsv').click(); return; }   // typing the ID
+      if (e.key === 'Escape' || e.key === 'l' || e.key === 'L') { e.preventDefault(); closeLog(); }
+      return;
+    }
+    if ($('rateOverlay').classList.contains('show')) {
+      if (e.repeat) return;
+      if (pilot.state === 'rate' && /^[1-7]$/.test(e.key)) { e.preventDefault(); const qi = QS.findIndex((_, k) => !pilot.answers[k]); if (qi >= 0) answer(qi, +e.key); }
+      else if (pilot.state === 'rate' && e.key === 'Backspace') {
+        e.preventDefault(); const qi = QS.findIndex((_, k) => !pilot.answers[k]); const last = (qi < 0 ? QS.length : qi) - 1;
+        if (last >= 0) { pilot.answers[last] = undefined; renderQs(); }
+      } else if (pilot.state === 'next' && e.key === ' ') { e.preventDefault(); pilotBegin(pilot.idx + 1); }
+      else if (pilot.state === 'done' && (e.key === 'l' || e.key === 'L')) { $('rateOverlay').classList.remove('show'); openLog(); }
+      return;
+    }
+    if (!st.running || e.repeat) return;
+    if (pilot.on && /^[0123]$|^[mM]$/.test(e.key)) { e.preventDefault(); return; }   // the pilot sets the condition
+    if (bridge.on && /^[0123mMpPlLnN]$/.test(e.key)) { e.preventDefault(); return; }   // the session page sets the rule
+    switch (e.key) {
+      case 'ArrowLeft': case 'a': case 'A': e.preventDefault(); route(0, e); break;
+      case 'ArrowDown': case 'ArrowUp': case 's': case 'S': e.preventDefault(); route(1, e); break;
+      case 'ArrowRight': case 'd': case 'D': e.preventDefault(); route(2, e); break;
+      case 'm': case 'M': case '0': setWatch(); break;
+      case '1': e.preventDefault(); setDrive('easy'); break;
+      case '2': e.preventDefault(); setDrive('medium'); break;
+      case '3': e.preventDefault(); setDrive('hard'); break;
+      case 'l': case 'L': openLog(); break;
+      case 'p': case 'P': togglePause(); break;
+      case 'n': case 'N': st.sound = !st.sound; toast(st.sound ? 'Sound on.' : 'Sound off.'); break;
+    }
+  });
+  [0, 1, 2].forEach(k => $('b' + k).onclick = ev => { route(k, ev); $('b' + k).blur(); });   // so Space can't re-press it
+  $('bMode').onclick = () => {
+    if (!st.running || pilot.on || ['logOverlay', 'rateOverlay', 'focusOverlay'].some(id => $(id).classList.contains('show'))) return;
+    setMode(st.mode === 'drive' ? 'watch' : 'drive'); $('bMode').blur();
+  };
+
+  function start(mode) {
+    try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; }
+    st.pace = +$('optPace').value; st.level = $('optLevel').value; st.handsOff = true;   // v2: autopilot is always hands-off
+    $('startOverlay').classList.remove('show');
+    st.running = true; st.memWarm = true; st.nextOnset = st.t + 1.2;
+    setMode(mode, true);
+    addLog('setting', 'game junction dispatcher ' + GAME_VERSION + ': one train every ' + st.pace + ' s, respond within ' + (st.pace - RESPOND_GAP) +
+      ' s; easy passenger trains only, follow the arrow; medium 6 cargo in every 15 trains, hard 8 cargo in every 16 (shuffled decks, new deck each block), at most ' +
+      MAX_RUN + ' of a kind in a row; passenger trains always follow the arrow, passenger arrows balanced across directions within a block; ' +
+      'medium cargo own color, colors dealt from a red/blue/yellow deck per block; hard cargo one track right of the previous cargo train color ' +
+      '(right wraps to left), never its own color, first cargo of a block accepts any track; large kind label in every rule; ' +
+      (GRAY_PASSENGER.easy ? 'passenger trains gray on autopilot, easy and medium (arrow to any of the three tracks), colored on hard'
+                           : 'passenger trains colored in every rule'));
+    addLog('setting', 'feedback right/wrong in practice and pilot, neutral otherwise');
+    addLog('setting', 'autopilot hands-off, passenger trains only (as easy), routed along the arrow by the game ' + AUTO_RT[0] + '-' + AUTO_RT[1] + ' s after arrival');
+    addLog('level', st.level);
+    if (!pilot.on) toast(mode === 'drive' ? 'Dispatching: ' + COND[st.level] : 'Autopilot', 'good');
+    document.activeElement && document.activeElement.blur();
+  }
+  $('startDrive').onclick = () => start('drive');
+  $('startWatch').onclick = () => start('watch');
+  $('startPractice').onclick = () => {
+    pilot.dur = 60; pilot.kind = 'practice'; pilot.on = true;
+    pilot.queue = ['easy', 'medium', 'hard'].map(c => ({ c, role: 'practice', block: 'p' }));
+    $('optLevel').value = 'easy';
+    start('drive'); addLog('setting', 'practice, 60 s per rule');
+    pilotBegin(0);
+  };
+  $('startPilot').onclick = () => {
+    pilot.dur = +$('optBlock').value; pilot.queue = buildQueue(); pilot.on = true; pilot.kind = 'pilot';
+    $('optLevel').value = 'easy';
+    start('drive'); addLog('setting', 'behaviour pilot, ' + pilot.dur + ' s blocks');
+    pilotBegin(0);
+  };
+
+  window.addEventListener('blur', () => {
+    if (!st.running || st.paused || pilot.state === 'done' || $('logOverlay').classList.contains('show') || $('rateOverlay').classList.contains('show')) return;
+    abortTrial('focus lost'); st.paused = true; st.focusPaused = true; addLog('focus', 'lost');
+    $('focusOverlay').classList.add('show');
+  });
+  $('focusOverlay').onclick = () => {
+    $('focusOverlay').classList.remove('show'); window.focus();
+    if (st.focusPaused) { st.focusPaused = false; st.paused = false; addLog('focus', 'back'); }
+  };
+  // the page getting the keyboard back (a click anywhere in it, or Alt+Tab) resumes too
+  window.addEventListener('focus', () => { if (st.focusPaused) $('focusOverlay').onclick(); });
+
+
+  // ---------------------------------------------------------------- web session bridge
+  // session.html (the parent page, same origin) drives the game through window.gameApi: it starts the
+  // game, sets the rule at each block's "Go", holds it between blocks and takes the CSV. While driven,
+  // the player's rule keys (1/2/3/M/0), P, L and N do nothing; the arrow keys route trains as usual.
+  // Opened on its own, the game works exactly as before (start screen, practice, pilot).
+  const bridge = { on: false };
+  const notify = (phase, tr, extra) => {
+    if (!bridge.on || !window.parent || !window.parent.onGameTrial) return;
+    try { window.parent.onGameTrial(Object.assign({ phase, client_t: Date.now() / 1000, trial: tr.n, condition: condName(tr.cond), mode: tr.mode,
+      color: COLOR[tr.color], kind: tr.kind, signal: TRACK[tr.signal], correct: TRACK[tr.correct], warm: tr.warm ? 1 : 0 }, extra || {})); } catch (e) {}
+  };
+  window.gameApi = {
+    // version 'v3' (colored passengers everywhere) or 'v3.1' (gray passengers on autopilot, easy, medium)
+    init(opts) {
+      GAME_VERSION = opts.version || 'v3.1';
+      GRAY_PASSENGER = GAME_VERSION === 'v3' ? {} : { watch: true, easy: true, medium: true };
+      $('optPace').value = String(opts.pace || 3.5);
+      bridge.on = true;
+      document.title = 'Junction Dispatcher ' + GAME_VERSION;
+      start('watch'); addLog('setting', 'driven by the web session page' + (opts.sid ? ', session ' + opts.sid : ''));
+      this.hold('ready');
+    },
+    // start a block: a fresh segment with new decks and nothing remembered, first train 0.5 s later
+    block(c) {
+      abortTrial('block start');
+      st.paused = false; st.focusPaused = false; st.logPaused = false; $('focusOverlay').classList.remove('show');
+      if (c === 'autopilot') st.mode = 'watch'; else { st.mode = 'drive'; st.level = c; }
+      st.deck = null; st.cdeck = null; st.arrows = null; st.run = null; st.memWarm = true;
+      newSeg(); addLog('block', c); st.nextOnset = st.t + 0.5;
+    },
+    // between blocks: no trains; the board shows the rule that just ran
+    hold(why) {
+      abortTrial(why || 'hold');
+      if (!st.paused) { st.paused = true; addLog('pause', 'on (' + (why || 'hold') + ')'); }
+      newSeg();
+    },
+    csv() { buildLog(); return $('csvOut').value; },
+    focusLost: () => st.focusPaused,
+  };
+
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (st.running && !st.paused) update(dt);
+    render();
+    if (st.running) hud();
+    requestAnimationFrame(loop);
+  }
+  resize(); requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

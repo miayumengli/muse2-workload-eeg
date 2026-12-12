@@ -1,0 +1,10 @@
+numpy
+scipy
+pandas
+matplotlib
+scikit-learn
+muselsl
+pylsl
+joblib
+bleak           # Bluetooth backend muselsl uses on Windows and macOS
+bitstring<4.2   # muselsl cannot decode EEG packets with bitstring 4.2+
